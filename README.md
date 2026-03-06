@@ -173,3 +173,8 @@ Bei Problemen oder Fragen zur Transkription:
 1. Prüfen Sie die Log-Dateien in den Output-Verzeichnissen
 2. Überprüfen Sie CUDA-Verfügbarkeit für GPU-Verarbeitung
 3. Stellen Sie sicher, dass alle Pfade korrekt sind
+
+## Autor:innen
+[Annette Gerstenberg](https://github.com/gerstanne)
+
+[Hanno Müller](https://github.com/hanno-mueller-HPI)
