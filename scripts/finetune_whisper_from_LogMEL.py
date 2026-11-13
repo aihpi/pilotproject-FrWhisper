@@ -151,6 +151,14 @@ def parse_arguments():
         default=0.01,
         help="Early stopping threshold for metric improvement (default: 0.01)"
     )
+
+    parser.add_argument(
+        "--save_total_limit",
+        type=int,
+        default=0,
+        help="Max number of checkpoints to keep (0 = keep all, current behaviour). "
+             "With early stopping (load_best_model_at_end=True), 1 keeps only the best."
+    )
     
     # Advanced training options
     parser.add_argument(
@@ -374,7 +382,16 @@ def load_pretrained_model(model_name):
     # Update generation config with the parameters
     for key, value in generation_config_params.items():
         setattr(model.generation_config, key, value)
-    
+
+    # Force French transcription during eval generation. Without this, generate
+    # can drift into wrong-language / runaway-repetition output on some
+    # checkpoints, producing wildly noisy eval WER (e.g. >100%). Forcing
+    # language/task makes the WER metric stable and trustworthy (important for
+    # metric_for_best_model="wer" + early stopping).
+    model.generation_config.language = "fr"
+    model.generation_config.task = "transcribe"
+    model.generation_config.forced_decoder_ids = None
+
     return model
 
 # ============================================================================
@@ -469,6 +486,10 @@ def create_training_arguments(args):
             "metric_for_best_model": "wer",
             "greater_is_better": False,
         })
+
+    # Optionally cap the number of saved checkpoints (0 = keep all).
+    if args.save_total_limit and args.save_total_limit > 0:
+        early_stopping_kwargs["save_total_limit"] = args.save_total_limit
     
     training_args = Seq2SeqTrainingArguments(
         output_dir=args.output_dir,

@@ -22,6 +22,7 @@ dist/
 # Data
 whisper_refined*
 data*
+publication/
 tmp*
 parquet*
 slides*
