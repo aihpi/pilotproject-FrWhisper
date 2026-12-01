@@ -19,13 +19,24 @@ def main():
                     help="Existing combined dir (all symlinks) to mirror.")
     ap.add_argument("--eslo-wav-dir", default="data/ESLO16kHz_v2",
                     help="Dir with corrected ESLO 16 kHz .wav files.")
+    ap.add_argument("--langage-wav-dir", default=None,
+                    help="Dir with corrected LangAge 16 kHz .wav files. Without it, "
+                         "LangAge .wav links keep the target of the reference dir.")
     ap.add_argument("-o", "--output", default="data/ESLOLangAgeCombined16kHz_v2")
     args = ap.parse_args()
+
+    for wav_dir in filter(None, (args.eslo_wav_dir, args.langage_wav_dir)):
+        # the links are relative ("../<folder>/<name>")
+        if os.path.dirname(os.path.abspath(wav_dir)) != os.path.dirname(os.path.abspath(args.output)):
+            ap.error(f"{wav_dir} must be in the same parent folder as {args.output}")
 
     os.makedirs(args.output, exist_ok=True)
     eslo_link_dir = os.path.basename(os.path.normpath(args.eslo_wav_dir))  # e.g. ESLO16kHz_v2
 
-    n_eslo_wav = n_other = 0
+    langage_link_dir = (os.path.basename(os.path.normpath(args.langage_wav_dir))
+                        if args.langage_wav_dir else None)
+
+    n_eslo_wav = n_langage_wav = n_other = 0
     for name in sorted(os.listdir(args.reference)):
         ref_path = os.path.join(args.reference, name)
         dest_path = os.path.join(args.output, name)
@@ -37,6 +48,10 @@ def main():
             # repoint to the corrected ESLO dir (sibling of output, same depth)
             target = f"../{eslo_link_dir}/{name}"
             n_eslo_wav += 1
+        elif langage_link_dir and name.endswith(".wav"):
+            # v3: the old LangAge16kHz copies of stereo recordings are slowed
+            target = f"../{langage_link_dir}/{name}"
+            n_langage_wav += 1
         else:
             # keep the original link target (relative paths still resolve: the
             # output dir is a sibling of the reference at the same depth)
@@ -49,9 +64,11 @@ def main():
     broken = [n for n in os.listdir(args.output)
               if not os.path.exists(os.path.join(args.output, n))]
     print(f"Built {args.output}: {n_eslo_wav} ESLO .wav repointed to {eslo_link_dir}, "
+          f"{n_langage_wav} LangAge .wav repointed to {langage_link_dir}, "
           f"{n_other} other entries mirrored.")
     if broken:
-        print(f"WARNING: {len(broken)} broken symlinks, e.g. {broken[:5]}")
+        # A recording with a broken audio link would be left out of the dataset.
+        raise SystemExit(f"ERROR: {len(broken)} broken symlinks, e.g. {broken[:5]}")
     else:
         print("All symlinks resolve.")
 

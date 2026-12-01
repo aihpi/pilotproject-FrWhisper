@@ -74,6 +74,9 @@ def main():
     print(f"Done: {len(ok)} ok, {len(errs)} errors. Source rates resampled: {bysr}")
     for name, _, msg in errs:
         print(f"  {name}: {msg}")
+    if errs:
+        # A missing copy becomes a broken link and a recording that the dataset lacks.
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
