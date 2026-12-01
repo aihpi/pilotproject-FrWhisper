@@ -17,6 +17,7 @@
 #SBATCH --partition=pot-hpi-aisc-batch        # ADJUST: batch partition
 #SBATCH --constraint=ARCH:X86                 # ADJUST: node architecture feature
 #SBATCH --nodes=1
+#SBATCH --exclude=gx13v1                       # ADJUST: node kept out of the V2 runs too (4 H100, shared with other jobs)
 #SBATCH --requeue                              # a preempted job goes back to the queue and resumes
 #SBATCH --time=96:00:00                        # ADJUST: walltime <= partition ceiling
 #SBATCH --gres=gpu:h100:4                       # ADJUST: gpu:<type>:<count> valid for the partition
