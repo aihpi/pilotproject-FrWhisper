@@ -61,26 +61,40 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", default="data/ESLOLangAgeDataSet_v2")
     ap.add_argument("--split", default="test")
-    ap.add_argument("--n", type=int, default=1000)
+    ap.add_argument("--n", type=int, default=1000, help="Sample size; 0 = the whole split.")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--batch-size", type=int, default=16)
     ap.add_argument("--out", default="results/v2_preliminary_comparison.csv")
+    ap.add_argument("--model", action="append", metavar="NAME=PATH",
+                    help="Model to compare (hub id, model folder or checkpoint folder); "
+                         "repeat for several. Default: the three models of the V2 comparison.")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    models = {
-        "base_large-v3": "openai/whisper-large-v3",
-        "old_ESLOLangAgeCombined": latest_checkpoint("FrisperWhisper/ESLOLangAgeCombined"),
-        "new_largeV3-v2.2": latest_checkpoint("FrisperWhisper/largeV3-v2.2"),
-    }
+    if args.model:
+        if not all("=" in m for m in args.model):
+            ap.error("--model needs NAME=PATH")
+        # A run folder resolves to its latest checkpoint; a checkpoint folder
+        # or a hub id is used as given.
+        models = {name: latest_checkpoint(path)
+                  for name, path in (m.split("=", 1) for m in args.model)}
+    else:
+        models = {
+            "base_large-v3": "openai/whisper-large-v3",
+            "old_ESLOLangAgeCombined": latest_checkpoint("FrisperWhisper/ESLOLangAgeCombined"),
+            "new_largeV3-v2.2": latest_checkpoint("FrisperWhisper/largeV3-v2.2"),
+        }
     print("Models:")
     for k, v in models.items():
         print(f"  {k}: {v}")
 
     ds = load_from_disk(args.dataset)[args.split]
     rng = np.random.RandomState(args.seed)
-    idx = sorted(rng.choice(ds.num_rows, size=min(args.n, ds.num_rows), replace=False).tolist())
-    sub = ds.select(idx)
+    if args.n > 0:
+        idx = sorted(rng.choice(ds.num_rows, size=min(args.n, ds.num_rows), replace=False).tolist())
+        sub = ds.select(idx)
+    else:
+        sub = ds
     audios = [np.asarray(a["array"], dtype=np.float32) for a in sub["audio"]]
     refs = [normalize_text_for_wer(s) for s in sub["sentence"]]
     corp = [corpus_of(p) for p in sub["path"]]
@@ -97,6 +111,8 @@ def main():
             r = [x for x, m in zip(refs, mask) if m]
         else:
             r = refs
+        if not r:  # the evaluated set has no segment of this corpus
+            return float("nan"), float("nan")
         return (100 * wer.compute(predictions=p, references=r),
                 100 * cer.compute(predictions=p, references=r))
 
@@ -109,8 +125,10 @@ def main():
         lw, lc = score(preds, [c == "LangAge" for c in corp])
         rows.append({"model": name, "path": path,
                      "WER_all": round(ow, 2), "CER_all": round(oc, 2),
-                     "WER_ESLO": round(ew, 2), "WER_LangAge": round(lw, 2)})
-        print(f"  WER all={ow:.2f}  ESLO={ew:.2f}  LangAge={lw:.2f}  | CER all={oc:.2f}")
+                     "WER_ESLO": round(ew, 2), "WER_LangAge": round(lw, 2),
+                     "CER_ESLO": round(ec, 2), "CER_LangAge": round(lc, 2)})
+        print(f"  WER all={ow:.2f}  ESLO={ew:.2f}  LangAge={lw:.2f}  | "
+              f"CER all={oc:.2f}  ESLO={ec:.2f}  LangAge={lc:.2f}")
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", newline="") as f:
