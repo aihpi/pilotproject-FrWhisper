@@ -1,7 +1,7 @@
 #!/bin/bash
 # =============================================================================
 # Title:   V3 stage 5: fine-tune Whisper Large V3 on one split variant
-# Purpose: data/ESLOLangAgeLogMelSpec_v3_<VARIANT> -> FrisperWhisper/largeV3-v3-<VARIANT>.
+# Purpose: data/ESLOLangAgeLogMelSpec_v3.1_<VARIANT> -> FrisperWhisper/largeV3-v3-<VARIANT>.
 #          VARIANT is A (default) or B:  sbatch --export=ALL,VARIANT=B --job-name=v3_train_b scripts/v3_train.sbatch
 #          V2.2 hyperparameters; early stopping and best checkpoint on the evaluation
 #          loss; every evaluated checkpoint is kept. Runtime: about 1-2 days.
@@ -35,7 +35,7 @@ echo "Node: $(hostname)  Job: ${SLURM_JOB_ID:-?}  GPUs: ${CUDA_VISIBLE_DEVICES:-
 PYTHON=".venv/bin/python"
 
 VARIANT="${VARIANT:-A}"
-DATASET_PATH="${DATASET_PATH:-data/ESLOLangAgeLogMelSpec_v3_${VARIANT}}"
+DATASET_PATH="${DATASET_PATH:-data/ESLOLangAgeLogMelSpec_v3.1_${VARIANT}}"
 OUTPUT_DIR="${OUTPUT_DIR:-FrisperWhisper/largeV3-v3-${VARIANT}}"
 
 TRAIN_ARGS=(

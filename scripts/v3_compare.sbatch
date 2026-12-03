@@ -4,7 +4,7 @@
 # Purpose: Default: the complete held-out set, with the best checkpoint of each V3 run
 #          (V3_A and V3_B override the checkpoints).
 #          For 1 000 of the V2 test segments (variant B trained on a part of them):
-#          sbatch --export=ALL,DATASET=data/ESLOLangAgeDataSet_v3_A_test,N=1000,OUT=results/v3_comparison_v2test.csv scripts/v3_compare.sbatch
+#          sbatch --export=ALL,DATASET=data/ESLOLangAgeDataSet_v3.1_A_test,N=1000,OUT=results/v3_comparison_v2test.csv scripts/v3_compare.sbatch
 #          MODELS overrides the model list (NAME=PATH, separated by spaces). Runtime: 1-3 hours.
 # Cluster: written for the HPI sc cluster (SLURM). Every line marked
 #          "# ADJUST:" must be changed for a different SLURM cluster.
@@ -33,7 +33,7 @@ echo "Node: $(hostname)  Job: ${SLURM_JOB_ID:-?}  GPUs: ${CUDA_VISIBLE_DEVICES:-
 PYTHON=".venv/bin/python"
 
 mkdir -p results
-DATASET="${DATASET:-data/ESLOLangAgeDataSet_v3_holdout}"
+DATASET="${DATASET:-data/ESLOLangAgeDataSet_v3.1_holdout}"
 N="${N:-0}"
 OUT="${OUT:-results/v3_comparison_holdout.csv}"
 

@@ -138,6 +138,28 @@ def test_combined_dir_repoints_langage_wav(tmp_path, monkeypatch):
     assert (tmp_path / "out" / "ESLO1.wav").read_text() == "eslo"
 
 
+def test_combined_dir_takes_corrected_textgrids(tmp_path, monkeypatch):
+    for folder in ("LangAge16kHz", "ESLO16kHz_v2", "TextGrids_new", "ref"):
+        (tmp_path / folder).mkdir()
+    for name in ("a011a", "a012a"):
+        (tmp_path / "LangAge16kHz" / f"{name}.TextGrid").write_text("old")
+        os.symlink(f"../LangAge16kHz/{name}.TextGrid", tmp_path / "ref" / f"{name}.TextGrid")
+    (tmp_path / "TextGrids_new" / "a011a.TextGrid").write_text("new")
+    argv = ["build_combined_dir.py", "--reference", str(tmp_path / "ref"),
+            "--eslo-wav-dir", str(tmp_path / "ESLO16kHz_v2"),
+            "--textgrid-dir", str(tmp_path / "TextGrids_new"), "-o", str(tmp_path / "out")]
+    monkeypatch.setattr(sys, "argv", argv)
+
+    build_combined_dir.main()
+
+    assert (tmp_path / "out" / "a011a.TextGrid").read_text() == "new"
+    assert (tmp_path / "out" / "a012a.TextGrid").read_text() == "old"
+
+    (tmp_path / "TextGrids_new" / "a999a.TextGrid").write_text("typo")
+    with pytest.raises(SystemExit, match="a999a"):
+        build_combined_dir.main()
+
+
 def test_combined_dir_fails_on_broken_link(tmp_path, monkeypatch):
     for folder in ("ESLO16kHz_v2", "LangAge16kHz_v3", "ref"):
         (tmp_path / folder).mkdir()

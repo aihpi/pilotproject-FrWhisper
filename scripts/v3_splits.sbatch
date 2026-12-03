@@ -28,8 +28,8 @@ echo "Node: $(hostname)  Job: ${SLURM_JOB_ID:-?}  GPUs: ${CUDA_VISIBLE_DEVICES:-
 # The environment is the uv-managed venv of the project; call it by its path.
 PYTHON=".venv/bin/python"
 
-RAW="${RAW:-data/ESLOLangAgeDataSet_v3}"
-LOGMEL="${LOGMEL:-data/ESLOLangAgeLogMelSpec_v3}"
+RAW="${RAW:-data/ESLOLangAgeDataSet_v3.1}"
+LOGMEL="${LOGMEL:-data/ESLOLangAgeLogMelSpec_v3.1}"
 LISTS=(--holdout-file scripts/v3_holdout_recordings.txt --val-file scripts/v3_val_recordings.txt)
 
 ${PYTHON} scripts/make_split_variants.py -i "${LOGMEL}" "${LISTS[@]}" \

@@ -22,10 +22,13 @@ def main():
     ap.add_argument("--langage-wav-dir", default=None,
                     help="Dir with corrected LangAge 16 kHz .wav files. Without it, "
                          "LangAge .wav links keep the target of the reference dir.")
+    ap.add_argument("--textgrid-dir", default=None,
+                    help="Dir with corrected .TextGrid files. A file there replaces the "
+                         "TextGrid of the same name; all others keep their target.")
     ap.add_argument("-o", "--output", default="data/ESLOLangAgeCombined16kHz_v2")
     args = ap.parse_args()
 
-    for wav_dir in filter(None, (args.eslo_wav_dir, args.langage_wav_dir)):
+    for wav_dir in filter(None, (args.eslo_wav_dir, args.langage_wav_dir, args.textgrid_dir)):
         # the links are relative ("../<folder>/<name>")
         if os.path.dirname(os.path.abspath(wav_dir)) != os.path.dirname(os.path.abspath(args.output)):
             ap.error(f"{wav_dir} must be in the same parent folder as {args.output}")
@@ -35,6 +38,14 @@ def main():
 
     langage_link_dir = (os.path.basename(os.path.normpath(args.langage_wav_dir))
                         if args.langage_wav_dir else None)
+
+    textgrid_link_dir = (os.path.basename(os.path.normpath(args.textgrid_dir))
+                         if args.textgrid_dir else None)
+    new_textgrids = set(os.listdir(args.textgrid_dir)) if args.textgrid_dir else set()
+    unknown = sorted(new_textgrids - set(os.listdir(args.reference)))
+    if unknown:
+        # a misspelled file name would leave the old TextGrid in use without notice
+        raise SystemExit(f"ERROR: not in {args.reference}: {unknown}")
 
     n_eslo_wav = n_langage_wav = n_other = 0
     for name in sorted(os.listdir(args.reference)):
@@ -52,6 +63,8 @@ def main():
             # v3: the old LangAge16kHz copies of stereo recordings are slowed
             target = f"../{langage_link_dir}/{name}"
             n_langage_wav += 1
+        elif name in new_textgrids:
+            target = f"../{textgrid_link_dir}/{name}"
         else:
             # keep the original link target (relative paths still resolve: the
             # output dir is a sibling of the reference at the same depth)
@@ -65,6 +78,7 @@ def main():
               if not os.path.exists(os.path.join(args.output, n))]
     print(f"Built {args.output}: {n_eslo_wav} ESLO .wav repointed to {eslo_link_dir}, "
           f"{n_langage_wav} LangAge .wav repointed to {langage_link_dir}, "
+          f"{len(new_textgrids)} TextGrids repointed to {textgrid_link_dir}, "
           f"{n_other} other entries mirrored.")
     if broken:
         # A recording with a broken audio link would be left out of the dataset.
