@@ -5,6 +5,8 @@
 #          VARIANT is A (default) or B:  sbatch --export=ALL,VARIANT=B --job-name=v3_train_b scripts/v3_train.sbatch
 #          V2.2 hyperparameters; early stopping and best checkpoint on the evaluation
 #          loss; every evaluated checkpoint is kept. Runtime: about 1-2 days.
+#          With fewer GPUs keep the batch of 64 segments per step (GPUs x accumulation):
+#          sbatch --gres=gpu:h100:2 --export=ALL,GRAD_ACCUM=32 scripts/v3_train.sbatch
 #          The job can be requeued at any time: it resumes from the latest checkpoint.
 # Cluster: written for the HPI sc cluster (SLURM). Every line marked
 #          "# ADJUST:" must be changed for a different SLURM cluster.
@@ -45,7 +47,7 @@ TRAIN_ARGS=(
     --num_gpus 4
     --dataloader_num_workers 20
     --per_device_train_batch_size 1
-    --gradient_accumulation_steps 16
+    --gradient_accumulation_steps "${GRAD_ACCUM:-16}"
     --learning_rate 1.5e-5
     --max_steps "${MAX_STEPS:-10000}"
     --warmup_steps 1000
