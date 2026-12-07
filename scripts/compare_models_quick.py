@@ -117,9 +117,11 @@ def main():
                 100 * cer.compute(predictions=p, references=r))
 
     rows = []
+    transcripts = {}  # model name -> one raw transcript per segment
     for name, path in models.items():
         print(f"\n=== {name} ===")
         preds = transcribe(path, audios, processor, args.batch_size, device)
+        transcripts[name] = preds
         ow, oc = score(preds)
         ew, ec = score(preds, [c == "ESLO" for c in corp])
         lw, lc = score(preds, [c == "LangAge" for c in corp])
@@ -134,6 +136,14 @@ def main():
     with open(args.out, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
     print(f"\nWrote {args.out}")
+    # The raw transcripts per segment, so that the WER can be computed again by other rules.
+    seg_out = os.path.splitext(args.out)[0] + "_segments.csv"
+    ids = [k for k in ("path", "client_id", "segment") if k in sub.column_names]
+    with open(seg_out, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(ids + ["sentence"] + list(transcripts))
+        w.writerows(zip(*(sub[k] for k in ids), sub["sentence"], *transcripts.values()))
+    print(f"Wrote {seg_out}")
     print(f"\n{'model':28} {'WER_all':>8} {'WER_ESLO':>9} {'WER_LangAge':>12} {'CER_all':>8}")
     for r in rows:
         print(f"{r['model']:28} {r['WER_all']:>8} {r['WER_ESLO']:>9} {r['WER_LangAge']:>12} {r['CER_all']:>8}")
