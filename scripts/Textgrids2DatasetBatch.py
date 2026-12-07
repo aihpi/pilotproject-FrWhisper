@@ -18,6 +18,7 @@ import numpy as np
 import librosa
 from datasets import Dataset, DatasetDict, Features, Value
 from multiprocessing import Pool, cpu_count
+import sys
 import traceback
 import random
 import shutil
@@ -28,6 +29,19 @@ import subprocess
 
 # Import cleaning functions
 from modules.clean_TextGrids import clean_textgrid_entries
+
+
+# A TextGrid can end a few milliseconds after its audio (rounding).
+END_TOLERANCE_S = 0.05
+
+
+def segment_within_audio(end_time, audio_duration):
+    """False for a segment that ends after the real end of the audio.
+
+    Some originals are shorter than their TextGrid (truncated files). Such a
+    segment would be cut short or empty, so it is left out.
+    """
+    return end_time <= audio_duration + END_TOLERANCE_S
 
 
 ### Class Definitions ########################################################
@@ -159,15 +173,23 @@ class TextGrid:
                 
                 if orig_sr != 16000:
                     raise ValueError(f"Audio file {audio_path} has sampling rate {orig_sr} Hz, expected 16000 Hz")
+                if audio_file.channels != 1:
+                    raise ValueError(f"Audio file {audio_path} has {audio_file.channels} channels, expected mono")
                 
                 print(f"Found audio file {audio_path} with sampling rate {orig_sr} Hz, duration {duration:.2f}s")
         except Exception as e:
+            # Not caught further up: a recording that is left out silently
+            # gives a dataset that looks complete.
             print(f"Error reading audio file {audio_path}: {e}")
-            return entries
+            raise
 
+        n_after_end = 0
         for item in self.items:
             speaker = item['name']
             for idx, interval in enumerate(item['intervals'], 1):
+                if not segment_within_audio(interval['xmax'], duration):
+                    n_after_end += bool(interval['text'].strip())
+                    continue
                 # Only include intervals with valid time ranges
                 if interval['xmin'] < interval['xmax']:
                     entry = {
@@ -190,7 +212,11 @@ class TextGrid:
                         'sampling_rate': orig_sr
                     }
                     entries.append(entry)
-        
+
+        if n_after_end:
+            print(f"DROPPED_AFTER_END {os.path.basename(audio_path)}: {n_after_end} "
+                  f"intervals with text end after the audio ({duration:.2f}s)")
+
         return entries
 
 
@@ -272,7 +298,9 @@ def process_textgrid_lightweight(args_tuple):
             remove_short_audio=True,          # Enable duration-based filtering for empty/short audio
             remove_silent_audio=True,         # Remove silent audio (all zeros)
             remove_speakers=['spk1'],         # Remove all segments from speaker1
-            remove_files=['h015a', 'e025a', 'd048a'],  # Remove all segments from specific files
+            remove_files=['h015a', 'e025a', 'd048a',
+                          'b018a',   # sound only in the first three minutes, then zeros
+                          'c019a'],  # same audio as c018a (one interview, two transcript files)
             min_duration=0.1,                 # Minimum audio duration in seconds
             silence_threshold=1e-6             # Threshold for detecting silent audio
         )
@@ -288,7 +316,7 @@ def process_textgrid_lightweight(args_tuple):
     except Exception as e:
         print(f"Error processing {textgrid_path}: {e}")
         traceback.print_exc()
-        return []
+        raise
 
 def load_audio_segment_robust(audio_path, start_time, end_time, sampling_rate):
     """
@@ -300,16 +328,16 @@ def load_audio_segment_robust(audio_path, start_time, end_time, sampling_rate):
         start_sample = int(start_time * sampling_rate)
         end_sample = int(end_time * sampling_rate)
         
+        # soundfile seeks in a WAV of any length. Until V2 a recording longer than
+        # 1800 s went to ffmpeg; without an ffmpeg binary on the node that gave
+        # empty audio for the whole recording.
         with sf.SoundFile(audio_path) as audio_file:
-            # Check if the file might be too large for reliable seeking
-            file_duration = audio_file.frames / audio_file.samplerate
-            if file_duration > 1800:  # 30 minutes threshold
-                raise Exception("File too large for soundfile seeking, trying ffmpeg")
-            
             audio_file.seek(start_sample)
             frames_to_read = end_sample - start_sample
             audio_array = audio_file.read(frames_to_read)
-            
+
+        if len(audio_array) == 0:
+            raise ValueError("no samples read")
         return np.asarray(audio_array, dtype=np.float32)
         
     except Exception as e:
@@ -525,6 +553,13 @@ def create_dataset_from_entries(entries, name, batch_size=500, audio_processes=2
         print(f"Processing batch {batch_num}/{total_batches}")
         
         processed_batch = process_entries_batch_multiprocess(batch, audio_processes)
+        # A segment without audio must stop the build: a dataset with empty
+        # segments looks complete and trains on nothing.
+        n_empty = sum(1 for e in processed_batch if len(e['audio']['array']) == 0)
+        if n_empty or len(processed_batch) != len(batch):
+            raise RuntimeError(
+                f"{name} batch {batch_num}: {len(batch) - len(processed_batch)} segments "
+                f"failed and {n_empty} segments have no audio. See the messages above.")
         all_processed_entries.extend(processed_batch)
         
         # Force garbage collection after each batch
@@ -631,3 +666,4 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"Error during dataset creation: {e}")
         traceback.print_exc()
+        sys.exit(1)  # the job must fail, or the next stage reads an old dataset
