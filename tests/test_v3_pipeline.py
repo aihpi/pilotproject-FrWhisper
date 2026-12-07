@@ -87,6 +87,36 @@ def test_builder_drops_segments_after_real_end(tmp_path, capsys):
     assert "DROPPED_AFTER_END a061a.wav: 2 intervals with text" in capsys.readouterr().out
 
 
+OVERLAP_TIER = '''item [2]:
+    name = "spk1"
+    intervals [1]:
+        xmin = 0
+        xmax = 0.9
+        text = ""
+    intervals [2]:
+        xmin = 0.9
+        xmax = 1.2
+        text = "oui"
+    intervals [3]:
+        xmin = 2.5
+        xmax = 3
+        text = "voila"
+'''
+
+
+def test_builder_drops_overlapping_speech(tmp_path, capsys):
+    """V3.2: both sides of an overlap leave; an empty interval and a shared boundary are no overlap."""
+    write_tone(tmp_path / "a061a.wav", 16000, 1, seconds=10.0)
+    grid = tmp_path / "a061a.TextGrid"
+    grid.write_text(TEXTGRID + OVERLAP_TIER, encoding="utf-8")
+
+    entries = TextGrid.load_textgrid(str(grid)).to_dataset_entries_lightweight()
+
+    # "un" (0 to 1) and "oui" (0.9 to 1.2) overlap; "coupe" ends at 2.5, where "voila" starts
+    assert [e["sentence"] for e in entries if e["sentence"]] == ["coupe", "apres", "voila"]
+    assert "DROPPED_OVERLAP a061a.wav: 2 intervals" in capsys.readouterr().out
+
+
 def test_segment_of_long_recording_is_cut_without_ffmpeg(tmp_path, monkeypatch):
     """Recordings over 1800 s went to ffmpeg; a node without ffmpeg gave empty audio."""
     rate, start = 16000, 1900.0

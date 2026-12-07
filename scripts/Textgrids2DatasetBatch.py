@@ -44,6 +44,27 @@ def segment_within_audio(end_time, audio_duration):
     return end_time <= audio_duration + END_TOLERANCE_S
 
 
+def overlapping_intervals(items):
+    """(tier name, interval number) of every text interval that shares time with a text interval of another tier.
+
+    Overlapping speech is left out on both sides of the pair, also when one side
+    is the interviewer, and with no tolerance (V3.2).
+    """
+    rows = [(item['name'], idx, interval['xmin'], interval['xmax'])
+            for item in items
+            for idx, interval in enumerate(item['intervals'], 1)
+            if interval['text'].strip() and interval['xmin'] < interval['xmax']]
+    if not rows:
+        return set()
+    tier = np.array([r[0] for r in rows])
+    start = np.array([r[2] for r in rows])
+    end = np.array([r[3] for r in rows])
+    # every pair of the recording: a positive common time span, and two different tiers
+    common = np.minimum(end[:, None], end[None, :]) > np.maximum(start[:, None], start[None, :])
+    hit = (common & (tier[:, None] != tier[None, :])).any(axis=1)
+    return {(r[0], r[1]) for r, h in zip(rows, hit) if h}
+
+
 ### Class Definitions ########################################################
 
 class TextGrid:
@@ -184,11 +205,16 @@ class TextGrid:
             raise
 
         n_after_end = 0
+        overlapping = overlapping_intervals(self.items)
+        n_overlap = 0
         for item in self.items:
             speaker = item['name']
             for idx, interval in enumerate(item['intervals'], 1):
                 if not segment_within_audio(interval['xmax'], duration):
                     n_after_end += bool(interval['text'].strip())
+                    continue
+                if (speaker, idx) in overlapping:
+                    n_overlap += 1
                     continue
                 # Only include intervals with valid time ranges
                 if interval['xmin'] < interval['xmax']:
@@ -216,6 +242,10 @@ class TextGrid:
         if n_after_end:
             print(f"DROPPED_AFTER_END {os.path.basename(audio_path)}: {n_after_end} "
                   f"intervals with text end after the audio ({duration:.2f}s)")
+
+        if n_overlap:
+            print(f"DROPPED_OVERLAP {os.path.basename(audio_path)}: {n_overlap} "
+                  f"intervals with text share time with another tier")
 
         return entries
 
@@ -300,7 +330,8 @@ def process_textgrid_lightweight(args_tuple):
             remove_speakers=['spk1'],         # Remove all segments from speaker1
             remove_files=['h015a', 'e025a', 'd048a',
                           'b018a',   # sound only in the first three minutes, then zeros
-                          'c019a'],  # same audio as c018a (one interview, two transcript files)
+                          'c019a',   # same audio as c018a (one interview, two transcript files)
+                          'ESLO1_ENT_65plus_131'],  # transcript does not match the audio
             min_duration=0.1,                 # Minimum audio duration in seconds
             silence_threshold=1e-6             # Threshold for detecting silent audio
         )

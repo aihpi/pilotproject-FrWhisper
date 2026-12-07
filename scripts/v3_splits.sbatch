@@ -1,7 +1,8 @@
 #!/bin/bash
 # =============================================================================
-# Title:   V3 stage 4: split variants A and B and the held-out set
-# Purpose: Log-Mel dataset -> variants A (V2 split) and B (recording-disjoint) for training;
+# Title:   V3 stage 4: split variant A and the held-out set
+# Purpose: Log-Mel dataset -> variant A (V2 split) for training. Variant B (recording-disjoint)
+#          is written only when OUT_B names a folder; V3.2 trains A only;
 #          raw dataset -> held-out set and V2 test segments for the comparison. Runtime: a few hours (copies ~300 GB).
 # Cluster: written for the HPI sc cluster (SLURM). Every line marked
 #          "# ADJUST:" must be changed for a different SLURM cluster.
@@ -28,12 +29,12 @@ echo "Node: $(hostname)  Job: ${SLURM_JOB_ID:-?}  GPUs: ${CUDA_VISIBLE_DEVICES:-
 # The environment is the uv-managed venv of the project; call it by its path.
 PYTHON=".venv/bin/python"
 
-RAW="${RAW:-data/ESLOLangAgeDataSet_v3.1}"
-LOGMEL="${LOGMEL:-data/ESLOLangAgeLogMelSpec_v3.1}"
+RAW="${RAW:-data/ESLOLangAgeDataSet_v3.2}"
+LOGMEL="${LOGMEL:-data/ESLOLangAgeLogMelSpec_v3.2}"
 LISTS=(--holdout-file scripts/v3_holdout_recordings.txt --val-file scripts/v3_val_recordings.txt)
 
 ${PYTHON} scripts/make_split_variants.py -i "${LOGMEL}" "${LISTS[@]}" \
-    --out-a "${LOGMEL}_A" --out-b "${LOGMEL}_B"
+    --out-a "${LOGMEL}_A" ${OUT_B:+--out-b "${OUT_B}"}
 # Raw audio for the comparison: the held-out set, and the V2 test segments (test split of A).
 ${PYTHON} scripts/make_split_variants.py -i "${RAW}" "${LISTS[@]}" \
     --out-holdout "${RAW}_holdout" --out-a "${RAW}_A_test" --test-only
