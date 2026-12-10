@@ -320,7 +320,7 @@ Als SLURM-Job: `sbatch scripts/run_whisper_comparison.sbatch` (die Pfade sind Um
     --card publication/model_card_v3.md --tag v3
 ```
 
-**Datensatz.** `scripts/make_publication_subset.sbatch` schreibt die Teilmenge für die Veröffentlichung nach `publication/FrWhisper-subset`: alle ESLO-Aufnahmen des Datensatzes und 56 LangAge-Aufnahmen, Transkripte und Audio als Parquet-Dateien. Der Ordner darf keine Parquet-Dateien eines früheren Laufs enthalten. Eine vorhandene Dataset Card (`README.md`) wird nicht überschrieben; ihre Zeilenzahlen müssen von Hand angepasst werden.
+**Datensatz.** `scripts/make_publication_subset.sbatch` schreibt die Teilmenge für die Veröffentlichung nach `publication/FrWhisper-subset`: alle ESLO-Aufnahmen des Datensatzes und 56 LangAge-Aufnahmen, Transkripte und Audio als Parquet-Dateien. Die Splits sind die des Modells: `train`, `validation` und `test` (die Held-out-Aufnahmen, soweit sie zur Teilmenge gehören). Der Ordner darf keine Parquet-Dateien eines früheren Laufs enthalten. Eine vorhandene Dataset Card (`README.md`) wird nicht überschrieben; ihre Zeilenzahlen müssen von Hand angepasst werden.
 
 `scripts/upload_dataset.py` ersetzt den Inhalt des Datensatzes auf dem Hub durch diesen Ordner. Sichtbarkeit und Zugangsbeschränkung eines vorhandenen Datensatzes bleiben unverändert, solange weder `--private`, `--public` noch `--gated` angegeben ist. Ohne `--yes` zeigt es nur, was es hochladen würde.
 

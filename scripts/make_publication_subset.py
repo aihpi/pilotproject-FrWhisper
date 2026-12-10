@@ -5,7 +5,9 @@
 #              plus a fixed list of 56 LangAge participants. Transcripts     #
 #              + raw audio only (no log-mel spectrograms), written as        #
 #              sharded Parquet, ready for upload as a gated dataset. A       #
-#              dataset card is written only when the output has none.        #
+#              dataset card is written only when the output has none. The    #
+#              splits are those of the model: train, validation, and the     #
+#              held-out recordings as test.                                  #
 # Author: Hanno Müller                                                       #
 # Date: 2026-06-01                                                           #
 #                                                                           #
@@ -24,7 +26,9 @@ import argparse
 import textwrap
 import numpy as np
 import soundfile as sf
-from datasets import load_from_disk, Dataset, Audio, Features, Value
+from datasets import load_from_disk, concatenate_datasets, Dataset, Audio, Features, Value
+
+import make_splits
 
 
 ### LangAge files to include ################################################
@@ -136,7 +140,7 @@ def process_split(split_ds, data_dir, split, rows_per_shard, read_batch_size):
 
 
 ### Dataset card ############################################################
-def write_dataset_card(output_dir, train_rows, test_rows):
+def write_dataset_card(output_dir, rows):
     """Write a HuggingFace dataset card (README.md) for the subset."""
     card = textwrap.dedent(f"""\
     ---
@@ -163,6 +167,8 @@ def write_dataset_card(output_dir, train_rows, test_rows):
       data_files:
       - split: train
         path: data/train-*.parquet
+      - split: validation
+        path: data/validation-*.parquet
       - split: test
         path: data/test-*.parquet
     ---
@@ -181,8 +187,12 @@ def write_dataset_card(output_dir, train_rows, test_rows):
 
     | Split | Rows |
     |-------|------|
-    | train | {train_rows} |
-    | test  | {test_rows} |
+    | train | {rows['train']} |
+    | validation | {rows['validation']} |
+    | test | {rows['test']} |
+
+    The splits are those of the model. `test` holds whole recordings whose
+    speakers are in no other split; `validation` shares recordings with `train`.
 
     ## Schema
 
@@ -230,6 +240,10 @@ def main():
                         help="Rows per Parquet shard.")
     parser.add_argument("--read-batch-size", type=int, default=500,
                         help="Rows read from the source per streaming batch.")
+    parser.add_argument("--holdout-file", default="scripts/v3_holdout_recordings.txt",
+                        help="Held-out recordings, one id per line; they form the split test.")
+    parser.add_argument("--v2-dataset", default="data/ESLOLangAgeDataSet_v2",
+                        help="Its test split defines the validation segments.")
     args = parser.parse_args()
 
     data_dir = os.path.join(args.output, "data")
@@ -241,13 +255,19 @@ def main():
                          f"build; remove them first.")
 
     print(f"Loading source dataset from {args.input} ...")
-    ds = load_from_disk(args.input)
-    if "train" not in ds or "test" not in ds:
-        raise ValueError(f"Expected train/test splits, got: {list(ds.keys())}")
+    source = load_from_disk(args.input)
+    source = concatenate_datasets([source[name] for name in sorted(source)])
+    # The splits of the model: training, validation, and the held-out recordings as test.
+    idx = make_splits.assign(
+        make_splits.load_keys(source),
+        set(make_splits.load_keys(load_from_disk(args.v2_dataset)["test"])),
+        make_splits.read_list(args.holdout_file))
+    ds = {"train": source.select(idx["train"]), "validation": source.select(idx["validation"]),
+          "test": source.select(idx["holdout"])}
 
     split_rows = {}
     all_lang_files = set()
-    for split in ("train", "test"):
+    for split in ds:
         print(f"Processing split '{split}' "
               f"(source rows: {ds[split].num_rows}) ...", flush=True)
         n_rows, lang_files = process_split(
@@ -266,10 +286,9 @@ def main():
     card = os.path.join(args.output, "README.md")
     if os.path.exists(card):
         # The published card is edited by hand; a rebuild must not replace it.
-        print(f"{card} exists and is not overwritten. Update its row counts by hand: "
-              f"train {split_rows['train']}, test {split_rows['test']}.")
+        print(f"{card} exists and is not overwritten. Update its row counts by hand: {split_rows}")
     else:
-        write_dataset_card(args.output, split_rows["train"], split_rows["test"])
+        write_dataset_card(args.output, split_rows)
         print(f"Wrote dataset card to {card}")
     print("Done.")
 
