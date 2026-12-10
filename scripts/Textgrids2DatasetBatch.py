@@ -48,7 +48,7 @@ def overlapping_intervals(items):
     """(tier name, interval number) of every text interval that shares time with a text interval of another tier.
 
     Overlapping speech is left out on both sides of the pair, also when one side
-    is the interviewer, and with no tolerance (V3.2).
+    is the interviewer, and with no tolerance.
     """
     rows = [(item['name'], idx, interval['xmin'], interval['xmax'])
             for item in items

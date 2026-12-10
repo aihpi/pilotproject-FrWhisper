@@ -1,11 +1,11 @@
 #############################################################################
 # Script Name: make_publication_subset.py                                   #
 # Description: Build a publication-ready subset of the FrWhisper training    #
-#              dataset (data/ESLOLangAgeDataSet): all ESLO recordings plus a #
-#              fixed list of 56 LangAge participants. Output is transcripts  #
+#              dataset (data/ESLOLangAgeDataSet_v3): all its ESLO recordings #
+#              plus a fixed list of 56 LangAge participants. Transcripts     #
 #              + raw audio only (no log-mel spectrograms), written as        #
-#              sharded Parquet with a HuggingFace dataset card, ready for     #
-#              upload as a gated dataset.                                    #
+#              sharded Parquet, ready for upload as a gated dataset. A       #
+#              dataset card is written only when the output has none.        #
 # Author: Hanno Müller                                                       #
 # Date: 2026-06-01                                                           #
 #                                                                           #
@@ -209,7 +209,7 @@ def write_dataset_card(output_dir, train_rows, test_rows):
 
     ```python
     from datasets import load_dataset
-    ds = load_dataset("<your-namespace>/FrWhisper-subset")
+    ds = load_dataset("aihpi/FrWhisper-dataset")
     ds["train"][0]["audio"]   # {{'array': ..., 'sampling_rate': 16000}}
     ```
     """)
@@ -222,7 +222,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Build a publication-ready subset (ESLO + selected LangAge) "
                     "of the FrWhisper dataset as sharded Parquet + dataset card.")
-    parser.add_argument("-i", "--input", default="data/ESLOLangAgeDataSet",
+    parser.add_argument("-i", "--input", default="data/ESLOLangAgeDataSet_v3",
                         help="Path to the source HuggingFace DatasetDict.")
     parser.add_argument("-o", "--output", default="publication/FrWhisper-subset",
                         help="Output directory for the published dataset.")
@@ -234,6 +234,11 @@ def main():
 
     data_dir = os.path.join(args.output, "data")
     os.makedirs(data_dir, exist_ok=True)
+    # Shards of an earlier build would stay next to the new ones and be published with them.
+    old_shards = [f for f in os.listdir(data_dir) if f.endswith(".parquet")]
+    if old_shards:
+        raise SystemExit(f"{data_dir} holds {len(old_shards)} parquet files of an earlier "
+                         f"build; remove them first.")
 
     print(f"Loading source dataset from {args.input} ...")
     ds = load_from_disk(args.input)
@@ -258,8 +263,14 @@ def main():
             f"LangAge file mismatch. missing={sorted(missing)} extra={sorted(extra)}")
     print(f"Verified all {len(LANGAGE_FILES)} requested LangAge files are present.")
 
-    write_dataset_card(args.output, split_rows["train"], split_rows["test"])
-    print(f"Wrote dataset card to {os.path.join(args.output, 'README.md')}")
+    card = os.path.join(args.output, "README.md")
+    if os.path.exists(card):
+        # The published card is edited by hand; a rebuild must not replace it.
+        print(f"{card} exists and is not overwritten. Update its row counts by hand: "
+              f"train {split_rows['train']}, test {split_rows['test']}.")
+    else:
+        write_dataset_card(args.output, split_rows["train"], split_rows["test"])
+        print(f"Wrote dataset card to {card}")
     print("Done.")
 
 

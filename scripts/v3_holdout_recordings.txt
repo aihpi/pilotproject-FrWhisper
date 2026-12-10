@@ -1,3 +1,9 @@
+# Held-out recordings of FrWhisper V3: no segment of them is in training or validation.
+# The list is fixed. It was drawn at random on 2026-12-01 (seed 42, whole speakers, per
+# corpus, about 5 % of the segments, without recordings with truncated audio).
+# ESLO1_ENT_65plus_131 was drawn too and left the data later (transcript does not fit the audio).
+# d048a, e025a and h015a (hard to understand) are not in the built dataset at all
+# (remove_files in Textgrids2DatasetBatch.py); the paper evaluates them with these eight.
 ESLO1_ENT_65plus_022
 ESLO2_ENT_65plus_1015
 a012a
