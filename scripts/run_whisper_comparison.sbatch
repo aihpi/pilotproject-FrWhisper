@@ -20,18 +20,18 @@
 #SBATCH --time=60:00:00
 #SBATCH --mem=400G
 #SBATCH --cpus-per-task=16
-#SBATCH --gpus=4
+#SBATCH --gpus=2
 #SBATCH --partition=pot-hpi-aisc-batch   # ADJUST: batch partition (written for the HPI sc cluster)
 #SBATCH --account=aisc                   # ADJUST: cluster account
 #SBATCH --qos=aisc                       # ADJUST: QOS for the account
 
 # Default values (can be overridden by environment variables)
-INPUT_DIR="${INPUT_DIR:-data/ESLOLangAgeCombined16kHz}"
+INPUT_DIR="${INPUT_DIR:-data/ESLOLangAgeCombined16kHz_v3}"
 OUTPUT_DIR="${OUTPUT_DIR:-results/whisper_comparison_$(date +%Y%m%d_%H%M%S)}"
-FINE_TUNED_MODEL="${FINE_TUNED_MODEL:-FrisperWhisper/ESLOLangAgeCombined/checkpoint-4000}"
-DATASET_PATH="${DATASET_PATH:-data/ESLOLangAgeDataSet}"
+FINE_TUNED_MODEL="${FINE_TUNED_MODEL:-FrisperWhisper/largeV3-v3/checkpoint-2000}"
+DATASET_PATH="${DATASET_PATH:-data/ESLOLangAgeDataSet_v3}"
 CPUS="${CPUS:-16}"
-GPUS="${GPUS:-4}"
+GPUS="${GPUS:-2}"
 BATCH_SIZE="${BATCH_SIZE:-32}"
 TRANSCRIPTION_BATCH_PROCESSES="${TRANSCRIPTION_BATCH_PROCESSES:-8}"
 STEPS="${STEPS:-all}"

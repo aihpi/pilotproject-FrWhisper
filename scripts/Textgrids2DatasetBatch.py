@@ -45,13 +45,15 @@ def segment_within_audio(end_time, audio_duration):
 
 
 def overlapping_intervals(items):
-    """(tier name, interval number) of every text interval that shares time with a text interval of another tier.
+    """(tier number, interval number) of every text interval that shares time with a text interval of another tier.
+
+    Tiers are told apart by their position in the file, because two tiers can carry the same name.
 
     Overlapping speech is left out on both sides of the pair, also when one side
     is the interviewer, and with no tolerance.
     """
-    rows = [(item['name'], idx, interval['xmin'], interval['xmax'])
-            for item in items
+    rows = [(tier_no, idx, interval['xmin'], interval['xmax'])
+            for tier_no, item in enumerate(items)
             for idx, interval in enumerate(item['intervals'], 1)
             if interval['text'].strip() and interval['xmin'] < interval['xmax']]
     if not rows:
@@ -207,13 +209,13 @@ class TextGrid:
         n_after_end = 0
         overlapping = overlapping_intervals(self.items)
         n_overlap = 0
-        for item in self.items:
+        for tier_no, item in enumerate(self.items):
             speaker = item['name']
             for idx, interval in enumerate(item['intervals'], 1):
                 if not segment_within_audio(interval['xmax'], duration):
                     n_after_end += bool(interval['text'].strip())
                     continue
-                if (speaker, idx) in overlapping:
+                if (tier_no, idx) in overlapping:
                     n_overlap += 1
                     continue
                 # Only include intervals with valid time ranges

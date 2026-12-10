@@ -169,6 +169,8 @@ Training und Validierung teilen sich Aufnahmen und Personen. Unabhängig auf der
 
 In den gespeicherten Datensätzen heißt der Split der Validierung `test`, weil das Training und der Vergleich ihn unter diesem Namen lesen.
 
+`make_splits.py` findet ein Test-Segment von V2 über Aufnahme, Sprecher-Tier und Intervallnummer wieder. In Aufnahmen mit korrigiertem TextGrid kann dieselbe Nummer eine andere Äußerung bezeichnen; das Segment bleibt ein Validierungssegment. Das Skript gibt aus, wie viele Validierungssegmente einen anderen Text haben als in V2. Bei V3 sind es 76 von 17.217: 56 andere Äußerungen in `c026a` und `c037a`, 20 korrigierte Transkripte in `a011a`.
+
 ### 3.4. Fine-Tuning
 
 `scripts/v3_train.sbatch` enthält alle Werte:
