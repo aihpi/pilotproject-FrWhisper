@@ -25,9 +25,9 @@ def files_to_upload(folder):
 
 
 def missing_shards(files):
-    """Splits (train, test) whose parquet shards are not all there: 'data/train-00000-of-00016.parquet'."""
+    """Splits whose parquet shards are not all there: 'data/train-00000-of-00016.parquet'."""
     missing = []
-    for split in ("train", "test"):
+    for split in ("train", "validation", "test"):
         shards = [f for f in files if re.fullmatch(rf"data/{split}-\d+-of-\d+\.parquet", f)]
         if not shards or len(shards) != int(shards[0].rsplit("-of-", 1)[1].split(".")[0]):
             missing.append(split)

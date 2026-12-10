@@ -296,6 +296,6 @@ def test_dataset_upload_lists_files_below_the_folder(tmp_path):
 
 def test_dataset_upload_names_the_split_with_missing_shards():
     files = ["README.md", "data/train-00000-of-00002.parquet", "data/train-00001-of-00002.parquet",
-             "data/test-00000-of-00002.parquet"]
+             "data/validation-00000-of-00001.parquet", "data/test-00000-of-00002.parquet"]
     assert upload_dataset.missing_shards(files) == ["test"]
     assert upload_dataset.missing_shards(files + ["data/test-00001-of-00002.parquet"]) == []
