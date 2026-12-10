@@ -119,6 +119,15 @@ def test_builder_drops_overlapping_speech(tmp_path, capsys):
     assert "DROPPED_OVERLAP a061a.wav: 2 intervals" in capsys.readouterr().out
 
 
+def test_overlap_between_two_tiers_with_the_same_name():
+    """Tiers are told apart by position: the same name twice still counts as two speakers."""
+    tier = lambda *spans: {"name": "spk2", "intervals": [  # noqa: E731
+        {"xmin": a, "xmax": b, "text": "x"} for a, b in spans]}
+    items = [tier((0, 1), (2, 3)), tier((0.5, 1.5), (5, 6))]
+
+    assert builder.overlapping_intervals(items) == {(0, 1), (1, 1)}
+
+
 def test_segment_of_long_recording_is_cut_without_ffmpeg(tmp_path, monkeypatch):
     """Recordings over 1800 s went to ffmpeg; a node without ffmpeg gave empty audio."""
     rate, start = 16000, 1900.0
@@ -229,6 +238,13 @@ def test_assign_keeps_v2_test_segments_as_validation():
     idx = splits.assign(keys, v2_test, holdout={"b016a", "c016a"})
 
     assert idx == {"holdout": [2, 3], "validation": [1, 4], "train": [0, 5]}
+
+
+def test_changed_text_names_the_recordings_with_other_text_than_v2():
+    keys = [("a011a", "spk2", "1"), ("c026a", "spk2", "5"), ("c026a", "spk2", "6")]
+    v2_test = {keys[0]: "oui", keys[1]: "ben non"}   # the third key was no V2 test segment
+
+    assert splits.changed_text(keys, ["oui", "il y en a", "euh"], v2_test) == {"c026a": 1}
 
 
 def test_check_list_rejects_split_speaker_and_unknown_recording():

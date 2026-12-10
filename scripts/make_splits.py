@@ -6,12 +6,18 @@
 #              validation = the segments of the V2 test split (random per    #
 #                           segment) outside the held-out recordings,        #
 #              training   = all other segments.                              #
+#              A V2 test segment is found again by recording, speaker and    #
+#              interval number. Where a corrected TextGrid has other         #
+#              interval numbers, the number can name another utterance; the  #
+#              segment stays a validation segment, and the script reports    #
+#              these cases (text of the segment differs from V2).            #
 # Author: Hanno Müller                                                       #
 # Date: 2026-12-01                                                           #
 #############################################################################
 
 import os
 import argparse
+from collections import Counter
 
 ID_COLUMNS = ["path", "client_id", "segment"]
 
@@ -45,6 +51,15 @@ def assign(keys, v2_test_keys, holdout):
         else:
             out["validation" if key in v2_test_keys else "train"].append(i)
     return out
+
+
+def changed_text(keys, sentences, v2_test_sentences):
+    """Per recording: segments whose text differs from the V2 test segment with the same key.
+
+    A corrected transcript, or an interval number that names another utterance than in V2.
+    """
+    return Counter(key[0] for key, sentence in zip(keys, sentences)
+                   if v2_test_sentences.get(key, sentence) != sentence)
 
 
 def check_list(recordings, holdout):
@@ -90,15 +105,21 @@ def main():
 
     holdout = read_list(args.holdout_file)
     check_list({key[0] for key in keys}, holdout)
-    v2_test_keys = set(load_keys(load_from_disk(args.v2_dataset)["test"]))
-    idx = assign(keys, v2_test_keys, holdout)
+    v2_test = load_from_disk(args.v2_dataset)["test"]
+    v2_test_sentences = dict(zip(load_keys(v2_test), v2_test["sentence"]))
+    idx = assign(keys, set(v2_test_sentences), holdout)
     for name, rows in idx.items():
         print(f"{name}: {len(rows)} segments, {len({keys[i][0] for i in rows})} recordings")
         assert rows, f"{name} is empty"
     # For the log: a V2 test segment that the V3 dataset no longer holds (overlap rule) is in no split.
-    expected = {key for key in v2_test_keys if key[0] not in holdout}
+    expected = {key for key in v2_test_sentences if key[0] not in holdout}
     print(f"V2 test segments outside the held-out set: {len(expected)}, "
           f"found again as validation: {len(idx['validation'])}")
+
+    validation = dataset.select(idx["validation"])
+    changed = changed_text(load_keys(validation), validation["sentence"], v2_test_sentences)
+    print(f"Validation segments with another text than in V2: {sum(changed.values())} "
+          f"in {dict(changed.most_common())}")
 
     # The trainer and the comparison read the evaluation data from the split "test".
     outputs = (
