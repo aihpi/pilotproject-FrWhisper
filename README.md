@@ -32,12 +32,13 @@ Die `.sbatch`-Skripte sind für den HPI-Cluster geschrieben und setzen SLURM vor
 - **FrWhisper**: https://huggingface.co/aihpi/FrWhisper
   - Fine-tuned Whisper Large V3 für französische Konversationssprache
   - Optimiert für Interjektionen, Zögern und natürliche Sprachmuster
-  - Dieses Repository beschreibt Version 3 (V3, Dezember 2026). V1 und V2 liegen auf dem Hub unter den Tags `v1` und `v2`; die Veröffentlichung von V3 ist in Vorbereitung.
+  - Dieses Repository beschreibt Version 3 (V3, Dezember 2026). Auf dem Hub ist V3 der Stand von `main` und trägt den Tag `v3`; V1 und V2 liegen unter den Tags `v1` und `v2`.
   - V3 auf dem Held-out-Set (5.012 Segmente aus 11 Aufnahmen, die das Modell nie gesehen hat): WER 14,75 % gegenüber 26,82 % bei Whisper Large V3 (alle Wortfehler geteilt durch alle Wörter des Goldstandards; beide Modelle mit höchstens acht Wiederholungen derselben Tokenfolge dekodiert)
 
 **Hugging Face Datensatz (Zugang auf Anfrage, manuelle Freigabe):**
 - **FrWhisper Dataset**: https://huggingface.co/datasets/aihpi/FrWhisper-dataset
-  - Teilmenge der Trainingsdaten aus den Korpora LangAge und ESLO: alle ESLO-Aufnahmen und 56 LangAge-Aufnahmen
+  - Teilmenge der Daten von V3 aus den Korpora LangAge und ESLO: alle ESLO-Aufnahmen und 56 LangAge-Aufnahmen
+  - Splits des Modells: `train` (56.609 Segmente), `validation` (14.267) und `test` (3.553 Segmente aus sechs Held-out-Aufnahmen)
   - Französische Konversationssprache mit erhaltenen Interjektionen
   - Die Daten von V3 (gesamter Datensatz): 68.819 Segmente für das Training, 17.217 für die Validierung, 5.012 im Held-out-Set. Segmente mit überlappender Sprache sind nicht enthalten.
 
