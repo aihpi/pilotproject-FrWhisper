@@ -1,8 +1,10 @@
 #!/bin/bash
 # =============================================================================
-# Title:   V3 stage 4: split variants A and B and the held-out set
-# Purpose: Log-Mel dataset -> variants A (V2 split) and B (recording-disjoint) for training;
-#          raw dataset -> held-out set and V2 test segments for the comparison. Runtime: a few hours (copies ~300 GB).
+# Title:   V3 stage 4: training, validation and held-out sets
+# Purpose: Log-Mel dataset -> <LOGMEL>_split (training and validation) for the fine-tuning;
+#          raw dataset -> <RAW>_holdout and <RAW>_validation for the comparison.
+#          Validation = the segments of the V2 test split; held-out = the recordings in
+#          scripts/v3_holdout_recordings.txt. Runtime: a few hours (copies ~300 GB).
 # Cluster: written for the HPI sc cluster (SLURM). Every line marked
 #          "# ADJUST:" must be changed for a different SLURM cluster.
 # Submit:  from the project root on a cluster login node ->  sbatch scripts/v3_splits.sbatch
@@ -28,13 +30,13 @@ echo "Node: $(hostname)  Job: ${SLURM_JOB_ID:-?}  GPUs: ${CUDA_VISIBLE_DEVICES:-
 # The environment is the uv-managed venv of the project; call it by its path.
 PYTHON=".venv/bin/python"
 
-RAW="${RAW:-data/ESLOLangAgeDataSet_v3.1}"
-LOGMEL="${LOGMEL:-data/ESLOLangAgeLogMelSpec_v3.1}"
-LISTS=(--holdout-file scripts/v3_holdout_recordings.txt --val-file scripts/v3_val_recordings.txt)
+RAW="${RAW:-data/ESLOLangAgeDataSet_v3}"
+LOGMEL="${LOGMEL:-data/ESLOLangAgeLogMelSpec_v3}"
+HOLDOUT="${HOLDOUT:-scripts/v3_holdout_recordings.txt}"
 
-${PYTHON} scripts/make_split_variants.py -i "${LOGMEL}" "${LISTS[@]}" \
-    --out-a "${LOGMEL}_A" --out-b "${LOGMEL}_B"
-# Raw audio for the comparison: the held-out set, and the V2 test segments (test split of A).
-${PYTHON} scripts/make_split_variants.py -i "${RAW}" "${LISTS[@]}" \
-    --out-holdout "${RAW}_holdout" --out-a "${RAW}_A_test" --test-only
+${PYTHON} scripts/make_splits.py -i "${LOGMEL}" --holdout-file "${HOLDOUT}" \
+    --out-split "${LOGMEL}_split"
+# Raw audio for the comparison: the held-out set and the validation segments.
+${PYTHON} scripts/make_splits.py -i "${RAW}" --holdout-file "${HOLDOUT}" \
+    --out-holdout "${RAW}_holdout" --out-validation "${RAW}_validation"
 echo "Finished at $(date)"

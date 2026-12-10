@@ -7,7 +7,7 @@
 # Usage:                                                                      #
 #   export HF_TOKEN=hf_xxx           # token with WRITE access to the org    #
 #   .venv/bin/python scripts/upload_model.py \                               #
-#       --checkpoint FrisperWhisper/largeV3-v3-A/checkpoint-2500 \           #
+#       --checkpoint FrisperWhisper/largeV3-v3/checkpoint-2000 \             #
 #       --card publication/model_card_v3.md --tag v3                         #
 # Author: Hanno Müller                                                       #
 # Date: 2026-12-01                                                           #

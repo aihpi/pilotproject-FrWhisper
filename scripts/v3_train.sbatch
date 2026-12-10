@@ -1,10 +1,10 @@
 #!/bin/bash
 # =============================================================================
-# Title:   V3 stage 5: fine-tune Whisper Large V3 on one split variant
-# Purpose: data/ESLOLangAgeLogMelSpec_v3.1_<VARIANT> -> FrisperWhisper/largeV3-v3-<VARIANT>.
-#          VARIANT is A (default) or B:  sbatch --export=ALL,VARIANT=B --job-name=v3_train_b scripts/v3_train.sbatch
+# Title:   V3 stage 5: fine-tune Whisper Large V3
+# Purpose: data/ESLOLangAgeLogMelSpec_v3_split -> FrisperWhisper/largeV3-v3.
 #          V2.2 hyperparameters; early stopping and best checkpoint on the evaluation
-#          loss; every evaluated checkpoint is kept. Runtime: about 1-2 days.
+#          loss; every evaluated checkpoint is kept. Patience 12 with one evaluation every
+#          500 steps: the run cannot stop before step 6500. Runtime: about 2-3 days.
 #          2 GPUs x accumulation 32 = 64 segments per step. With another GPU count,
 #          change --gres, --num_gpus and GRAD_ACCUM together. On 4 H100 the job failed
 #          twice at step 0 (NCCL Error 1 in DataParallel, December 2026); 2 H100 work.
@@ -37,9 +37,8 @@ echo "Node: $(hostname)  Job: ${SLURM_JOB_ID:-?}  GPUs: ${CUDA_VISIBLE_DEVICES:-
 # The environment is the uv-managed venv of the project; call it by its path.
 PYTHON=".venv/bin/python"
 
-VARIANT="${VARIANT:-A}"
-DATASET_PATH="${DATASET_PATH:-data/ESLOLangAgeLogMelSpec_v3.1_${VARIANT}}"
-OUTPUT_DIR="${OUTPUT_DIR:-FrisperWhisper/largeV3-v3-${VARIANT}}"
+DATASET_PATH="${DATASET_PATH:-data/ESLOLangAgeLogMelSpec_v3_split}"
+OUTPUT_DIR="${OUTPUT_DIR:-FrisperWhisper/largeV3-v3}"
 
 TRAIN_ARGS=(
     --dataset_path "${DATASET_PATH}"
@@ -59,7 +58,7 @@ TRAIN_ARGS=(
     --weight_decay 0.05
     --lr_scheduler_type linear
     --metric_for_best_model loss
-    --early_stopping_patience "${EARLY_STOPPING_PATIENCE:-3}"
+    --early_stopping_patience "${EARLY_STOPPING_PATIENCE:-12}"
     --early_stopping_threshold 0.0
     --save_total_limit 0
     --bf16

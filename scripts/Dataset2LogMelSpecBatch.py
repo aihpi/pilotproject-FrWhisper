@@ -22,7 +22,7 @@ import numpy as np
 
 
 # Columns that identify a segment (recording, speaker tier, interval). They stay
-# in the log-Mel dataset so that make_split_variants.py can split it.
+# in the log-Mel dataset so that make_splits.py can split it.
 KEEP_COLUMNS = ("path", "client_id", "segment")
 
 

@@ -1,4 +1,4 @@
-"""Checks for the V3 pipeline: resampling, segment filter, link folder, splits.
+"""Checks for the V3 pipeline: resampling, segment filter, link folder, splits, WER rules.
 
 Run: .venv/bin/python -m pytest tests/test_v3_pipeline.py -o addopts=""
 """
@@ -12,9 +12,11 @@ import soundfile as sf
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 import build_combined_dir  # noqa: E402
-import make_split_variants as msv  # noqa: E402
+import make_splits as splits  # noqa: E402
 import resample_from_source  # noqa: E402
+import upload_dataset  # noqa: E402
 import upload_model  # noqa: E402
+import wer_rules  # noqa: E402
 import Textgrids2DatasetBatch as builder  # noqa: E402
 from Textgrids2DatasetBatch import TextGrid, segment_within_audio  # noqa: E402
 
@@ -85,6 +87,36 @@ def test_builder_drops_segments_after_real_end(tmp_path, capsys):
 
     assert [e["sentence"] for e in entries] == ["un"]
     assert "DROPPED_AFTER_END a061a.wav: 2 intervals with text" in capsys.readouterr().out
+
+
+OVERLAP_TIER = '''item [2]:
+    name = "spk1"
+    intervals [1]:
+        xmin = 0
+        xmax = 0.9
+        text = ""
+    intervals [2]:
+        xmin = 0.9
+        xmax = 1.2
+        text = "oui"
+    intervals [3]:
+        xmin = 2.5
+        xmax = 3
+        text = "voila"
+'''
+
+
+def test_builder_drops_overlapping_speech(tmp_path, capsys):
+    """Both sides of an overlap leave; an empty interval and a shared boundary are no overlap."""
+    write_tone(tmp_path / "a061a.wav", 16000, 1, seconds=10.0)
+    grid = tmp_path / "a061a.TextGrid"
+    grid.write_text(TEXTGRID + OVERLAP_TIER, encoding="utf-8")
+
+    entries = TextGrid.load_textgrid(str(grid)).to_dataset_entries_lightweight()
+
+    # "un" (0 to 1) and "oui" (0.9 to 1.2) overlap; "coupe" ends at 2.5, where "voila" starts
+    assert [e["sentence"] for e in entries if e["sentence"]] == ["coupe", "apres", "voila"]
+    assert "DROPPED_OVERLAP a061a.wav: 2 intervals" in capsys.readouterr().out
 
 
 def test_segment_of_long_recording_is_cut_without_ffmpeg(tmp_path, monkeypatch):
@@ -184,56 +216,66 @@ def test_builder_rejects_stereo_16k(tmp_path):
 
 
 def test_speaker_group_keeps_langage_waves_together():
-    assert msv.speaker_group("a016a") == msv.speaker_group("c016a")
-    assert msv.speaker_group("a016a") != msv.speaker_group("a017a")
-    assert msv.speaker_group("ESLO2_ENT_26-46_1081") != msv.speaker_group("ESLO2_ENT_26-46_1082")
-    assert msv.recording_of("data/x_v2/a061a.TextGrid") == "a061a"
+    assert splits.speaker_group("a016a") == splits.speaker_group("c016a")
+    assert splits.speaker_group("a016a") != splits.speaker_group("a017a")
+    assert splits.speaker_group("ESLO2_ENT_26-46_1081") != splits.speaker_group("ESLO2_ENT_26-46_1082")
+    assert splits.recording_of("data/x_v2/a061a.TextGrid") == "a061a"
 
 
-def test_assign_variants():
+def test_assign_keeps_v2_test_segments_as_validation():
     keys = [("a001a", "spk2", "1"), ("a001a", "spk2", "2"), ("b016a", "spk2", "1"),
             ("c016a", "spk2", "1"), ("ESLO1", "spk2", "1"), ("ESLO1", "spk2", "2")]
     v2_test = {("a001a", "spk2", "2"), ("ESLO1", "spk2", "1"), ("b016a", "spk2", "1")}
-    idx = msv.assign(keys, v2_test, holdout={"b016a", "c016a"}, val={"ESLO1"})
+    idx = splits.assign(keys, v2_test, holdout={"b016a", "c016a"})
 
-    recs = {name: {keys[i][0] for i in rows} for name, rows in idx.items()}
-    assert idx["holdout"] == [2, 3]
-    assert idx["a_test"] == [1, 4] and idx["a_train"] == [0, 5]   # V2 membership kept
-    assert recs["b_train"] == {"a001a"} and recs["b_test"] == {"ESLO1"}
-    assert not recs["b_train"] & recs["b_test"]                   # recording-disjoint
-    for name in ("a_train", "a_test", "b_train", "b_test"):
-        assert not recs[name] & recs["holdout"]
-    assert sorted(idx["a_train"] + idx["a_test"]) == sorted(idx["b_train"] + idx["b_test"])
+    assert idx == {"holdout": [2, 3], "validation": [1, 4], "train": [0, 5]}
 
 
-def test_draw_lists_is_disjoint_by_speaker_and_skips_truncated():
-    counts = {f"{wave}{n:03d}a": 100 for wave in "abc" for n in range(1, 41)}
-    counts.update({f"ESLO2_ENT_{n}": 300 for n in range(40)})
-    exclude = ["a001a", "ESLO2_ENT_0"]
-
-    holdout, val = msv.draw_lists(counts, exclude, holdout_frac=0.05, val_frac=0.2, seed=42)
-
-    assert (holdout, val) == msv.draw_lists(counts, exclude, 0.05, 0.2, 42)   # reproducible
-    assert holdout and val
-    msv.check_lists(set(counts), set(holdout), set(val))
-    groups = lambda recs: {msv.speaker_group(r) for r in recs}  # noqa: E731
-    train = set(counts) - set(holdout) - set(val)
-    assert not groups(holdout) & groups(val)
-    assert not groups(holdout) & groups(train) and not groups(val) & groups(train)
-    assert not {msv.speaker_group(r) for r in exclude} & (groups(holdout) | groups(val))
-    for corpus in ("ESLO", "LangAge"):
-        total = sum(n for r, n in counts.items() if msv.corpus_of(r) == corpus)
-        held = sum(counts[r] for r in holdout if msv.corpus_of(r) == corpus)
-        assert 0.05 <= held / total <= 0.08
-
-
-def test_check_lists_rejects_split_speaker_and_unknown_recording():
+def test_check_list_rejects_split_speaker_and_unknown_recording():
     recordings = {"a016a", "b016a", "a017a", "ESLO1"}
-    msv.check_lists(recordings, {"a016a", "b016a"}, {"ESLO1"})
+    splits.check_list(recordings, {"a016a", "b016a"})
     with pytest.raises(AssertionError, match="speaker split"):
-        msv.check_lists(recordings, {"a016a"}, {"ESLO1"})
+        splits.check_list(recordings, {"a016a"})
     with pytest.raises(AssertionError, match="not in the dataset"):
-        msv.check_lists(recordings, {"a099a"}, set())
+        splits.check_list(recordings, {"a099a"})
+
+
+def test_holdout_list_ignores_comment_lines():
+    holdout = splits.read_list(os.path.join(os.path.dirname(__file__), "..", "scripts",
+                                            "v3_holdout_recordings.txt"))
+    assert len(holdout) == 8 and "a012a" in holdout
+    assert not any(" " in rec for rec in holdout)
+
+
+@pytest.mark.parametrize(("gold", "model"), [
+    ("c' est mille-neuf-cent-quarante-cinq", "C'est 1945."),
+    ("vingt-et-un ans (rir)", "21 ans"),
+    ("à quatorze heures trente", "À 14h30"),
+    ("au cm2 (pron=cé-èm-deux)", "au CM2"),
+])
+def test_writing_conventions_are_no_wer_errors(gold, model):
+    assert wer_rules.pooled_wer([gold], [model]) == 0
+
+
+def test_pooled_wer_counts_errors_over_all_gold_words():
+    # XXX and the truncated word are free; 1 error in 3 + 1 counted gold words
+    assert wer_rules.pooled_wer(["on fê() fêtait XXX Noël", "oui"],
+                                ["on fêtait deux trois Noël", "oui"]) == 25.0
+    assert np.isnan(wer_rules.pooled_wer([], []))
+
+
+def test_limit_repeats_forbids_the_next_copy():
+    torch = pytest.importorskip("torch")
+    ids = torch.tensor([[9, 5, 5, 5],    # token 5 three times: a fourth one is forbidden
+                        [9, 9, 5, 5],    # two times only: free
+                        [1, 2, 1, 2]])   # no token repeated three times
+    scores = wer_rules.limit_repeats(ids, torch.zeros(3, 10), limit=3)
+    assert scores[0, 5] == float("-inf") and scores[0].isinf().sum() == 1
+    assert not scores[1].isinf().any() and not scores[2].isinf().any()
+    # a bigram: "1 2" three times and the start of the fourth copy forbids token 2
+    ids = torch.tensor([[7, 1, 2, 1, 2, 1, 2, 1]])
+    scores = wer_rules.limit_repeats(ids, torch.zeros(1, 10), limit=3)
+    assert scores[0, 2] == float("-inf") and scores[0].isinf().sum() == 1
 
 
 def test_upload_lists_model_files_only(tmp_path):
@@ -242,3 +284,18 @@ def test_upload_lists_model_files_only(tmp_path):
         (tmp_path / name).write_text("x")
     assert upload_model.files_to_upload(str(tmp_path)) == [
         "config.json", "model-00001-of-00002.safetensors", "tokenizer.json"]
+
+
+def test_dataset_upload_lists_files_below_the_folder(tmp_path):
+    (tmp_path / "data").mkdir()
+    for name in ("README.md", "data/train-00000-of-00001.parquet"):
+        (tmp_path / name).write_text("x")
+    assert upload_dataset.files_to_upload(str(tmp_path)) == [
+        "README.md", os.path.join("data", "train-00000-of-00001.parquet")]
+
+
+def test_dataset_upload_names_the_split_with_missing_shards():
+    files = ["README.md", "data/train-00000-of-00002.parquet", "data/train-00001-of-00002.parquet",
+             "data/test-00000-of-00002.parquet"]
+    assert upload_dataset.missing_shards(files) == ["test"]
+    assert upload_dataset.missing_shards(files + ["data/test-00001-of-00002.parquet"]) == []

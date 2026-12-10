@@ -1,8 +1,10 @@
 #!/bin/bash
 # =============================================================================
 # Title:   V3 stage 2: link folder and dataset from the corrected audio
-# Purpose: data/ESLO16kHz_v2 + data/LangAge16kHz_v3 -> data/ESLOLangAgeCombined16kHz_v3.1
-#          -> data/ESLOLangAgeDataSet_v3.1. Does not touch publication/. Runtime: several hours.
+# Purpose: data/ESLO16kHz_v2 + data/LangAge16kHz_v3 -> data/ESLOLangAgeCombined16kHz_v3
+#          -> data/ESLOLangAgeDataSet_v3. Does not touch publication/. Runtime: several hours.
+#          Segments with overlapping speech and six recordings are left out (rules in
+#          Textgrids2DatasetBatch.py).
 # Cluster: written for the HPI sc cluster (SLURM). Every line marked
 #          "# ADJUST:" must be changed for a different SLURM cluster.
 # Submit:  from the project root on a cluster login node ->  sbatch scripts/v3_build_dataset.sbatch
@@ -35,8 +37,8 @@ ESLO_WAV="${ESLO_WAV:-data/ESLO16kHz_v2}"
 LANGAGE_WAV="${LANGAGE_WAV:-data/LangAge16kHz_v3}"
 # Corrected TextGrids of 2026-12-03 (a011a, a065a, c026a, c037a); they replace the old ones.
 TEXTGRIDS="${TEXTGRIDS:-data/LangAge_TextGrids_2026-12-03}"
-COMBINED="${COMBINED:-data/ESLOLangAgeCombined16kHz_v3.1}"
-DATASET="${DATASET:-data/ESLOLangAgeDataSet_v3.1}"
+COMBINED="${COMBINED:-data/ESLOLangAgeCombined16kHz_v3}"
+DATASET="${DATASET:-data/ESLOLangAgeDataSet_v3}"
 
 ${PYTHON} scripts/build_combined_dir.py --reference "${REFERENCE}" \
     --eslo-wav-dir "${ESLO_WAV}" --langage-wav-dir "${LANGAGE_WAV}" \

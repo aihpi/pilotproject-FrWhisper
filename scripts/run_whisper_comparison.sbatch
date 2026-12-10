@@ -21,8 +21,9 @@
 #SBATCH --mem=400G
 #SBATCH --cpus-per-task=16
 #SBATCH --gpus=4
-#SBATCH --partition=aisc
-#SBATCH --account=aisc
+#SBATCH --partition=pot-hpi-aisc-batch   # ADJUST: batch partition (written for the HPI sc cluster)
+#SBATCH --account=aisc                   # ADJUST: cluster account
+#SBATCH --qos=aisc                       # ADJUST: QOS for the account
 
 # Default values (can be overridden by environment variables)
 INPUT_DIR="${INPUT_DIR:-data/ESLOLangAgeCombined16kHz}"

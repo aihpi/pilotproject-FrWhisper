@@ -6,21 +6,18 @@
 
 1. [Preambel](#1-preambel)
    - [1.1. Anforderungen](#11-anforderungen)
-2. [Fine-Tuning Whisper](#2-fine-tuning-whisper)
-   - [2.1. Datenaufbereitung](#21-datenaufbereitung)
-     - [2.1.1. TRS zu TextGrid + Dataset Kombination](#211-trs-zu-textgrid--dataset-kombination)
-     - [2.1.2. ESLO-TextGrid zu LangAge-TextGrid](#212-eslo-textgrid-zu-langage-textgrid)
-     - [2.1.3. Dataset Kombination](#213-dataset-kombination)
-     - [2.1.4. Audio-Resampling](#214-audio-resampling)
-     - [2.1.5. Dataset Dictionary](#215-dataset-dictionary)
-     - [2.1.6. Log-Mel Spektrogramme](#216-log-mel-spektrogramme)
-   - [2.2. Fine-Tuning](#22-fine-tuning)
-3. [Fine-Tuning mit SLURM](#3-fine-tuning-mit-slurm)
-   - [3.1. Datenaufbereitung](#31-datenaufbereitung)
-   - [3.2. Fine-Tuning](#32-fine-tuning)
-4. [Daten Vergleichen](#4-daten-vergleichen)
-5. [Sonstiges](#5-sonstiges)
-   - [5.1. Daten-Anomalien erkennen](#51-daten-anomalien-erkennen)
+   - [1.2. Modellversionen](#12-modellversionen)
+2. [Ausgangsdaten](#2-ausgangsdaten)
+3. [Die V3-Pipeline](#3-die-v3-pipeline)
+   - [3.1. Stufen](#31-stufen)
+   - [3.2. Regeln des Datensatzes](#32-regeln-des-datensatzes)
+   - [3.3. Training, Validierung und Held-out-Set](#33-training-validierung-und-held-out-set)
+   - [3.4. Fine-Tuning](#34-fine-tuning)
+   - [3.5. Ohne SLURM](#35-ohne-slurm)
+4. [Modelle vergleichen](#4-modelle-vergleichen)
+5. [Veröffentlichung](#5-veröffentlichung)
+6. [Tests](#6-tests)
+7. [Sonstiges](#7-sonstiges)
 
 ---
 
@@ -28,13 +25,11 @@
 
 Dieses Dokument beschreibt das Fine-Tuning eines Whisper-Modells für französische Sprache mit dem [LangAge](https://www.uni-potsdam.de/en/langage-corpora/access-to-corpus)-Korpus und [ESLO](http://eslo.huma-num.fr/)-Daten. Das resultierende Modell transkribiert Interjektionen, Wortwiederholungen und abgebrochene Wörter.
 
-**Workflow-Übersicht basierend auf LangAge und ESLO:**
-
 Der Fine-Tuning-Prozess kombiniert zwei französische Sprachdatensätze:
-- **LangAge-Korpus**: Hauptdatensatz mit demographisch-strukturierten Sprachdaten
-- **ESLO-Daten**: Ergänzungsdaten für spezifische Altersgruppen (26-46 Jahre inkl. 30-39 Jahre, 65+ Jahre)
+- **LangAge-Korpus**: biographische Interviews mit älteren Sprecherinnen und Sprechern
+- **ESLO-Daten**: soziolinguistische Interviews (ESLO 1 und ESLO 2; Altersgruppen 26 bis 46 Jahre und ab 65 Jahren)
 
-Die Kombination erfolgt durch symbolische Links, wodurch ein einheitlicher Datensatz für das Training entsteht, ohne Speicherplatz zu verschwenden.
+Die `.sbatch`-Skripte sind für den HPI-Cluster geschrieben und setzen SLURM voraus. Jede Zeile mit der Markierung `# ADJUST:` (Account, QOS, Partition, GPU-Typ, Ressourcen) muss für einen anderen SLURM-Cluster angepasst werden.
 
 ### 1.1. Anforderungen
 
@@ -63,361 +58,298 @@ Dann werden die benötigten Pakete installiert. UV sorgt dafür, dass die exakte
 (.venv)$ uv sync --active  # installiert exakte Versionen
 ```
 
+### 1.2. Modellversionen
+
+| Version | Stand | Unterschied |
+|---|---|---|
+| V1 | November 2025 | Erstes Modell. Das 16-kHz-Audio der Stereo-Aufnahmen (ESLO und 52 LangAge-Aufnahmen) war verlangsamt. |
+| V2 | Juni 2026 | ESLO-Audio korrigiert. Das LangAge-Audio der Stereo-Aufnahmen blieb fehlerhaft. |
+| V3 | Dezember 2026 | Alle Aufnahmen neu aus den Originalen resampelt. Segmente nach dem Ende gekürzter Audiodateien, Segmente mit überlappender Sprache und drei fehlerhafte Aufnahmen entfernt. Vier korrigierte TextGrids. Held-out-Set aus ganzen Aufnahmen. |
+
+Dieses Dokument beschreibt V3. Die Skripte von V1 und V2 liegen in [scripts/archive/](scripts/archive/).
+
 ---
 
-## 2. Fine-Tuning Whisper
+## 2. Ausgangsdaten
 
-### 2.1. Datenaufbereitung
-
-Downloade oder hinterlege die LangAge und die ESLO Daten in die folgenden beiden Ordner:
+Downloade oder hinterlege die LangAge- und die ESLO-Daten (Audio und Transkripte) in den folgenden beiden Ordnern:
 
 ```bash
 (.venv)$ mkdir -p data/LangAge
 (.venv)$ mkdir -p data/ESLO
 ```
 
-#### 2.1.1. TRS zu TextGrid + Dataset Kombination
-
-**TRS zu TextGrid Konvertierung**
-
-Falls die TextGrid-Dateien nicht vorhanden sind oder aktualisiert werden müssen, konvertiere die TRS-Dateien zu TextGrids:
+**TRS zu TextGrid.** Falls die TextGrid-Dateien nicht vorhanden sind oder aktualisiert werden müssen, konvertiere die TRS-Dateien zu TextGrids:
 
 ```bash
 (.venv)$ python scripts/trs2tg.py data/LangAge
 ```
 
-#### 2.1.2. ESLO-TextGrid zu LangAge-TextGrid
-
-ESLO-TextGrid-Dateien müssen in das LangAge-Format konvertiert werden für einheitliche Verarbeitung:
+**ESLO-TextGrids im LangAge-Format.** ESLO-TextGrid-Dateien müssen für die einheitliche Verarbeitung in das LangAge-Format konvertiert werden. Das Skript überschreibt die originalen ESLO-TextGrids.
 
 ```bash
 (.venv)$ python scripts/transformTextgrids2LangAgeFormat.py --input data/ESLO
 ```
 
-**Hinweis:** Dieses Skript harmonisiert die TextGrid-Strukturen zwischen den beiden Datensätzen. Die originalen ESLO-TextGrids werden dabei überschrieben.
+**Was die Pipeline außerdem erwartet.** Die V3-Pipeline baut auf drei Ordnern früherer Versionen auf. Sie müssen vorhanden sein:
 
-#### 2.1.3. Dataset Kombination
+| Ordner | Inhalt | Entstanden mit |
+|---|---|---|
+| `data/ESLOLangAgeCombined16kHz` | Referenzordner: je Aufnahme ein TextGrid und eine WAV-Datei (Links auf LangAge und ESLO). Die Pipeline übernimmt daraus die Liste der Aufnahmen und die TextGrids, nicht das Audio. | V1 |
+| `data/ESLO16kHz_v2` | Korrigiertes ESLO-Audio, 16 kHz mono | `scripts/archive/v2_build_dataset.sbatch` |
+| `data/ESLOLangAgeDataSet_v2` | Datensatz von V2. Sein Test-Split legt fest, welche Segmente zur Validierung gehören. | `scripts/archive/v2_build_dataset.sbatch` |
 
-Erstelle eine kombinierte Struktur mit symbolischen Links:
+Korrigierte TextGrids einzelner Aufnahmen liegen in einem eigenen Ordner (bei V3: `data/LangAge_TextGrids_2026-12-03` mit a011a, a065a, c026a und c037a). Sie ersetzen die TextGrids des Referenzordners.
+
+---
+
+## 3. Die V3-Pipeline
+
+### 3.1. Stufen
+
+Jede Stufe ist ein SLURM-Job. Die Jobs werden im Projektordner abgeschickt, in dieser Reihenfolge; jeder Job braucht das Ergebnis des vorigen.
+
+| Stufe | Job | Skript | Eingabe | Ausgabe |
+|---|---|---|---|---|
+| 1 | `scripts/v3_resample.sbatch` | `resample_from_source.py` | `data/LangAge` | `data/LangAge16kHz_v3` |
+| 2 | `scripts/v3_build_dataset.sbatch` | `build_combined_dir.py`, `Textgrids2DatasetBatch.py` | Referenzordner, `data/ESLO16kHz_v2`, `data/LangAge16kHz_v3`, korrigierte TextGrids | `data/ESLOLangAgeCombined16kHz_v3`, `data/ESLOLangAgeDataSet_v3` |
+| 3 | `scripts/v3_logmel.sbatch` | `Dataset2LogMelSpecBatch.py` | `data/ESLOLangAgeDataSet_v3` | `data/ESLOLangAgeLogMelSpec_v3` |
+| 4 | `scripts/v3_splits.sbatch` | `make_splits.py` | beide Datensätze, `scripts/v3_holdout_recordings.txt`, `data/ESLOLangAgeDataSet_v2` | `data/ESLOLangAgeLogMelSpec_v3_split`, `data/ESLOLangAgeDataSet_v3_holdout`, `data/ESLOLangAgeDataSet_v3_validation` |
+| 5 | `scripts/v3_train.sbatch` | `finetune_whisper_from_LogMEL.py` | `data/ESLOLangAgeLogMelSpec_v3_split` | `FrisperWhisper/largeV3-v3` |
+| 6 | `scripts/v3_compare.sbatch` | `compare_models_quick.py` | `data/ESLOLangAgeDataSet_v3_holdout`, Modelle | `results/v3_comparison_holdout.csv` |
 
 ```bash
-# Erstelle kombiniertes Verzeichnis
-(.venv)$ mkdir -p data/ESLOLangAgeCombined
-
-# Füge symbolische Links hinzu
-(.venv)$ ln -s ../LangAge/* ./data/ESLOLangAgeCombined/
-(.venv)$ ln -s ../ESLO/* ./data/ESLOLangAgeCombined/
+$ sbatch scripts/v3_resample.sbatch
+$ sbatch scripts/v3_build_dataset.sbatch
+$ sbatch scripts/v3_logmel.sbatch
+$ sbatch scripts/v3_splits.sbatch
+$ sbatch scripts/v3_train.sbatch
+$ sbatch scripts/v3_compare.sbatch
 ```
 
-Dies erstellt ein einheitliches Verzeichnis mit allen Daten ohne Duplizierung.
-
-#### 2.1.4. Audio-Resampling
-
-Audio-Dateien werden von 44,1 kHz auf 16 kHz heruntergetastet (Whisper-Anforderung):
+Alle Pfade sind Standardwerte von Umgebungsvariablen und lassen sich beim Abschicken überschreiben, zum Beispiel:
 
 ```bash
-(.venv)$ cp data/ESLOLangAgeCombined data/ESLOLangAgeCombined16kHz
-(.venv)$ python scripts/resample44k16k.py -i data/ESLOLangAgeCombined16kHz -p 40
+$ sbatch --export=ALL,INPUT_DATASET=data/MeinDatensatz,OUTPUT_DATASET=data/MeinLogMel scripts/v3_logmel.sbatch
 ```
 
-**Parameter:**
-- `-i`: Eingabeverzeichnis
-- `-p`: Anzahl paralleler Prozesse (empfohlen: 50% der verfügbaren Kerne)
+Die Variablen stehen jeweils im unteren Teil des Skripts (`SOURCE`, `DEST`, `REFERENCE`, `ESLO_WAV`, `LANGAGE_WAV`, `TEXTGRIDS`, `COMBINED`, `DATASET`, `INPUT_DATASET`, `OUTPUT_DATASET`, `RAW`, `LOGMEL`, `HOLDOUT`, `DATASET_PATH`, `OUTPUT_DIR`, `GRAD_ACCUM`, `MAX_STEPS`, `EVAL_STEPS`, `EARLY_STOPPING_PATIENCE`, `V3`, `MODELS`, `N`, `OUT`, `MAX_REPEATS`).
 
-**Hinweis:** Dieser Schritt überschreibt die ursprünglichen Dateien mit den resampelten Versionen. Deshalb werden die Dateien vorher kopiert
+### 3.2. Regeln des Datensatzes
 
-#### 2.1.5. Dataset Dictionary
+**Audio.** Stufe 1 resampelt jede Aufnahme aus dem Original auf 16 kHz mono; Dauer und Tonhöhe bleiben erhalten. Das ESLO-Audio stammt aus `data/ESLO16kHz_v2`.
 
-Erstelle ein HuggingFace Dataset Dictionary mit Train/Test-Splits:
+**Segmente.** `Textgrids2DatasetBatch.py` schneidet je TextGrid-Intervall ein Segment und entfernt:
+
+- alle Segmente der Interviewerin oder des Interviewers (Tier `spk1`)
+- leere Segmente und Segmente unter 100 ms
+- Segmente mit `(buzz)` (anonymisierte Stelle), mit Annotationen in Klammern (zum Beispiel `(rir)`, `(pau)`) und mit `XXX` (unverständliches Wort)
+- Segmente, die nach dem Ende der Audiodatei enden (gekürzte Aufnahmen)
+- Segmente mit überlappender Sprache: jedes Segment, das sich zeitlich mit einem Segment einer anderen Person derselben Aufnahme überschneidet. Beide Segmente entfallen, auch wenn die andere Person die Interviewerin oder der Interviewer ist. Eine gemeinsame Grenze ist keine Überschneidung.
+- sechs Aufnahmen vollständig:
+
+| Aufnahme | Grund |
+|---|---|
+| `b018a` | Ton nur in den ersten drei Minuten, danach Stille |
+| `c019a` | dieselbe Audiodatei wie `c018a` |
+| `ESLO1_ENT_65plus_131` | Transkript passt nicht zum Audio |
+| `d048a`, `e025a`, `h015a` | schwer verständlich; nicht in Training und Validierung. Das Paper wertet sie zusammen mit dem Held-out-Set aus. |
+
+Der Job schreibt je Aufnahme die Zahl der entfernten Segmente in sein Log (`DROPPED_OVERLAP`, `DROPPED_AFTER_END`).
+
+### 3.3. Training, Validierung und Held-out-Set
+
+`make_splits.py` teilt den Datensatz in drei Mengen:
+
+- **Held-out-Set**: alle Segmente der acht Aufnahmen in `scripts/v3_holdout_recordings.txt`. Das Modell sieht diese Aufnahmen nie. Die Liste ist fest; ihre Herkunft steht im Kopf der Datei.
+- **Validierung**: die Segmente, die im Test-Split des V2-Datensatzes waren (dort zufällig je Segment gezogen, 20 %), ohne die Held-out-Aufnahmen. Auf dieser Menge wird während des Trainings der Loss berechnet.
+- **Training**: alle übrigen Segmente.
+
+Training und Validierung teilen sich Aufnahmen und Personen. Unabhängig auf der Ebene der Aufnahmen ist nur das Held-out-Set. Bei V3: 68.819 Segmente für das Training, 17.217 für die Validierung, 4.042 im Held-out-Set (mit den drei schwer verständlichen Aufnahmen: 5.012 in 11 Aufnahmen).
+
+In den gespeicherten Datensätzen heißt der Split der Validierung `test`, weil das Training und der Vergleich ihn unter diesem Namen lesen.
+
+### 3.4. Fine-Tuning
+
+`scripts/v3_train.sbatch` enthält alle Werte:
+
+| Einstellung | Wert |
+|---|---|
+| Ausgangsmodell | `openai/whisper-large-v3` |
+| GPUs | 2 H100, Batch-Größe 1 je GPU, Gradient Accumulation 32 (64 Segmente je Schritt) |
+| Lernrate | 1.5e-5, linearer Verlauf, 1.000 Warm-up-Schritte |
+| Weight Decay | 0.05 |
+| Gradient Clipping | 0.5 |
+| Schritte | höchstens 10.000; Evaluation und Checkpoint alle 500 Schritte |
+| Early Stopping | auf dem Validierungs-Loss, Geduld 12 Evaluationen |
+| Checkpoints | alle bleiben erhalten; der beste nach Validierungs-Loss steht als `best_model_checkpoint` in `trainer_state.json` des letzten Checkpoints |
+| Präzision | bf16 |
+
+Mit einer anderen GPU-Zahl müssen `--gres`, `--num_gpus` und `GRAD_ACCUM` zusammen geändert werden. Auf 4 H100 ist der Job im Dezember 2026 zweimal bei Schritt 0 abgebrochen (`NCCL Error 1` in `DataParallel`); auf 2 H100 läuft er.
+
+Der Job kann jederzeit erneut in die Warteschlange gestellt werden: Liegen Checkpoints im Ausgabeordner, setzt er beim letzten fort.
+
+**Ergebnis von V3.** Der Lauf endete bei Schritt 8.000. Der Validierungs-Loss war bei Schritt 2.000 am niedrigsten (0,266) und stieg danach, während der Trainings-Loss weiter fiel. Das veröffentlichte Modell ist deshalb `FrisperWhisper/largeV3-v3/checkpoint-2000`.
+
+### 3.5. Ohne SLURM
+
+Dieselben Schritte lassen sich direkt aufrufen. Die Beispiele zeigen die Aufrufe der Jobs; Prozess- und Batch-Zahlen hängen von der Maschine ab.
 
 ```bash
+(.venv)$ python scripts/resample_from_source.py -i data/LangAge -o data/LangAge16kHz_v3 -p 16
+
+(.venv)$ python scripts/build_combined_dir.py \
+    --reference data/ESLOLangAgeCombined16kHz \
+    --eslo-wav-dir data/ESLO16kHz_v2 \
+    --langage-wav-dir data/LangAge16kHz_v3 \
+    --textgrid-dir data/LangAge_TextGrids_2026-12-03 \
+    -o data/ESLOLangAgeCombined16kHz_v3
+
 (.venv)$ python scripts/Textgrids2DatasetBatch.py \
-    -f data/ESLOLangAgeCombined16kHz \
-    -o data/ESLOLangAgeDataSet \
-    -n 150 \
-    --batch_size 500 \
-    --audio_batch_processes 8
-```
+    -f data/ESLOLangAgeCombined16kHz_v3 \
+    -o data/ESLOLangAgeDataSet_v3 \
+    -n 120 --batch_size 500 --audio_batch_processes 8
 
-**Parameter:**
-- `-f`: Verzeichnis mit TextGrid-Dateien
-- `-o`: Ausgabeverzeichnis für Dataset Dictionary
-- `-n`: Anzahl paralleler Prozesse
-- `--batch_size`: Batch-Größe für Verarbeitung
-- `--audio_batch_processes`: Audio-Verarbeitungsprozesse
-
-**Automatische Datenbereinigung:**
-- Entfernung kurzer Segmente (< 100ms)
-- Filterung stiller Audio-Segmente
-- Entfernung von "(buzz)", "XXX"-Mustern und Klammer-Inhalten
-- Sprecher-Filter (z.B. Interviewer ausschließen)
-
-#### 2.1.6. Log-Mel Spektrogramme
-
-Konvertiere Audio zu Log-Mel Spektrogrammen (Whisper-Eingabeformat):
-
-```bash
 (.venv)$ python scripts/Dataset2LogMelSpecBatch.py \
-    -i data/ESLOLangAgeDataSet \
-    -o data/ESLOLangAgeLogMelSpec \
-    --model_size large-v3 \
-    --num_cpus 150 \
-    --batch_size 1000
+    -i data/ESLOLangAgeDataSet_v3 \
+    -o data/ESLOLangAgeLogMelSpec_v3 \
+    --model_size large-v3 --num_cpus 100 --batch_size 400 \
+    --writer_batch_size 100 --max_memory_per_worker 4.0 --shuffle_seed 42
+
+(.venv)$ python scripts/make_splits.py -i data/ESLOLangAgeLogMelSpec_v3 \
+    --holdout-file scripts/v3_holdout_recordings.txt \
+    --out-split data/ESLOLangAgeLogMelSpec_v3_split
+
+(.venv)$ python scripts/make_splits.py -i data/ESLOLangAgeDataSet_v3 \
+    --holdout-file scripts/v3_holdout_recordings.txt \
+    --out-holdout data/ESLOLangAgeDataSet_v3_holdout \
+    --out-validation data/ESLOLangAgeDataSet_v3_validation
+
+(.venv)$ python scripts/finetune_whisper_from_LogMEL.py \
+    --dataset_path data/ESLOLangAgeLogMelSpec_v3_split \
+    --output_dir FrisperWhisper/largeV3-v3 \
+    --model_size large-v3 --num_gpus 2 \
+    --per_device_train_batch_size 1 --gradient_accumulation_steps 32 \
+    --learning_rate 1.5e-5 --warmup_steps 1000 --max_steps 10000 \
+    --save_steps 500 --eval_steps 500 --weight_decay 0.05 --max_grad_norm 0.5 \
+    --metric_for_best_model loss --early_stopping_patience 12 \
+    --save_total_limit 0 --bf16
 ```
 
-**Parameter:**
-- `-i`: Eingabe-Dataset Dictionary
-- `-o`: Ausgabe-Dataset mit Log-Mel Spektrogrammen
-- `--model_size`: Whisper-Modellgröße (`large-v3` verwendet 128 mel bins)
-- `--num_cpus`: CPU-Kerne für Verarbeitung
-- `--batch_size`: Verarbeitungs-Batch-Größe
-
-### 2.2. Fine-Tuning
-
-Starte das eigentliche Fine-Tuning:
-
-```bash
-(.venv)$ python scripts/finetune_whisper_from_LogMel.py \
-    --dataset_path data/ESLOLangAgeLogMelSpec \
-    --output_dir FrisperWhisper \
-    --version v1 \
-    --model_size large-v3 \
-    --num_gpus 4 \
-    --num_cpus 40 \
-    --per_device_train_batch_size 1 \
-    --per_device_eval_batch_size 1 \
-    --gradient_accumulation_steps 16
-```
-
-**Checkpoint-Management:**
-
-Fortsetzen von vorherigem Training:
-
-```bash
-# Automatisch vom letzten Checkpoint
-(.venv)$ python scripts/finetune_whisper_from_LogMel.py \
-    --dataset_path data/ESLOLangAgeLogMelSpec \
-    --output_dir FrisperWhisper \
-    --version v1 \
-    --resume_from_checkpoint true
-
-# Von spezifischem Checkpoint
-(.venv)$ python scripts/finetune_whisper_from_LogMel.py \
-    --dataset_path data/ESLOLangAgeLogMelSpec \
-    --output_dir FrisperWhisper \
-    --version v1 \
-    --resume_from_checkpoint checkpoint-1000
-```
-
-## 3. Fine-Tuning mit SLURM
-
-### 3.1. Datenaufbereitung
-
-**Dataset-Erstellung für kombinierte LangAge+ESLO Daten:**
-
-```bash
-(.venv)$ INPUT_FOLDER=data/ESLOLangAgeCombined16kHz \
-         OUTPUT_FOLDER=data/ESLOLangAgeDataSet \
-         NUM_PROCESSES=150 \
-         BATCH_SIZE=500 \
-         AUDIO_BATCH_PROCESSES=8 \
-         sbatch scripts/create_dataset.sbatch
-```
-
-**Log-Mel Spektrogramm-Erstellung:**
-
-```bash
-(.venv)$ INPUT_DATASET=data/ESLOLangAgeDataSet \
-         OUTPUT_DATASET=data/ESLOLangAgeLogMelSpec \
-         MODEL_SIZE=large-v3 \
-         NUM_CPUS=150 \
-         BATCH_SIZE=1000 \
-         sbatch scripts/run_dataset_preprocess_batch.sbatch
-```
-
-**Parameter für Dataset-Erstellung:**
-- `INPUT_FOLDER`: Pfad zum Eingabeordner mit TextGrid- und Audio-Dateien (Standard: `data/LangAge16kHz`)
-- `OUTPUT_FOLDER`: Pfad zum Ausgabeordner für das Dataset Dictionary (Standard: `data/LangAgeDataSet`)
-- `NUM_PROCESSES`: Anzahl paralleler Prozesse für TextGrid-Verarbeitung (Standard: `120`)
-- `BATCH_SIZE`: Batch-Größe für die Verarbeitung von Einträgen (Standard: `500`)
-- `AUDIO_BATCH_PROCESSES`: Anzahl der Prozesse für Audio-Batch-Verarbeitung (Standard: `8`)
-- `CSV_FILE`: CSV-Datei mit Test-Set Intervallen (optional)
-
-**Parameter für Log-Mel Spektrogramme:**
-- `INPUT_DATASET`: Pfad zum Eingabe-Dataset Dictionary
-- `OUTPUT_DATASET`: Pfad zum Ausgabe-Dataset mit Log-Mel Spektrogrammen
-- `MODEL_SIZE`: Whisper-Modellgröße (`large-v3` empfohlen für 128 mel bins)
-- `NUM_CPUS`: Anzahl CPU-Kerne für Verarbeitung (Standard: `100`)
-- `BATCH_SIZE`: Batch-Größe für Dataset-Chunks (Standard: `400`)
-- `WRITER_BATCH_SIZE`: Batch-Größe für Festplattenspeicherung (Standard: `100`)
-- `MAX_MEMORY_PER_WORKER`: Maximaler Speicher pro Worker in GB (Standard: `4.0`)
-- `MAX_SAMPLES`: Maximale Anzahl Samples pro Split (optional, für Tests)
-
-### 3.2. Fine-Tuning
-
-**Training mit kombinierten LangAge+ESLO Daten:**
-
-```bash
-(.venv)$ DATASET_PATH=data/ESLOLangAgeLogMelSpec \
-         OUTPUT_DIR=FrisperWhisper/largeV3_ESLOLangAge \
-         MODEL_SIZE=large-v3 \
-         NUM_GPUS=4 \
-         NUM_CPUS=24 \
-         MAX_STEPS=15000 \
-         LEARNING_RATE=1.5e-5 \
-         WARMUP_STEPS=1500 \
-         sbatch scripts/train_whisper.sbatch
-```
-
-**Training von Checkpoint fortsetzen:**
-
-```bash
-# Automatisch vom letzten Checkpoint
-(.venv)$ DATASET_PATH=data/ESLOLangAgeLogMelSpec \
-         OUTPUT_DIR=FrisperWhisper/largeV3_ESLOLangAge \
-         RESUME_CHECKPOINT=true \
-         sbatch scripts/train_whisper.sbatch
-
-# Von spezifischem Checkpoint
-(.venv)$ DATASET_PATH=data/ESLOLangAgeLogMelSpec \
-         OUTPUT_DIR=FrisperWhisper/largeV3_ESLOLangAge \
-         RESUME_CHECKPOINT=checkpoint-2000 \
-         sbatch scripts/train_whisper.sbatch
-```
-
-**Anpassbare Training-Parameter:**
-- `DATASET_PATH`: Pfad zum Dataset mit Log-Mel Spektrogrammen (Standard: `data/LangAgeLogMelSpec`)
-- `OUTPUT_DIR`: Ausgabeordner für das trainierte Modell (Standard: `FrisperWhisper/largeV3.2`)
-- `MODEL_SIZE`: Whisper Modellgröße (Standard: `large-v3`)
-- `NUM_GPUS`: Anzahl GPUs (Standard: `4`)
-- `NUM_CPUS`: Anzahl CPUs für SLURM (Standard: `24`)
-- `DATALOADER_WORKERS`: Anzahl Dataloader Workers (Standard: `20`)
-- `TRAIN_BATCH_SIZE`: Training Batch-Größe pro GPU (Standard: `1`)
-- `EVAL_BATCH_SIZE`: Evaluation Batch-Größe pro GPU (Standard: `1`)
-- `GRADIENT_ACCUMULATION`: Gradient Accumulation Steps (Standard: `16`)
-- `LEARNING_RATE`: Lernrate (Standard: `1.5e-5`)
-- `MAX_STEPS`: Maximale Trainingsschritte (Standard: `10000`)
-- `WARMUP_STEPS`: Warmup-Schritte (Standard: `1000`)
-- `SAVE_STEPS`: Wie oft Checkpoints gespeichert werden (Standard: `500`)
-- `EVAL_STEPS`: Wie oft evaluiert wird (Standard: `500`)
-- `LOGGING_STEPS`: Wie oft geloggt wird (Standard: `50`)
-- `WEIGHT_DECAY`: Weight Decay für Regularisierung (Standard: `0.05`)
-- `LR_SCHEDULER_TYPE`: Learning Rate Scheduler Typ (Standard: `linear`)
-- `RESUME_CHECKPOINT`: Checkpoint zum Fortsetzen (leer = von vorne, `true` = letzter, `checkpoint-XXXX` = spezifisch)
+`--resume_from_checkpoint True` setzt beim letzten Checkpoint des Ausgabeordners fort; ein Ordnername wie `checkpoint-1000` setzt bei diesem fort.
 
 ---
 
-## 4. Daten Vergleichen
+## 4. Modelle vergleichen
 
-Systematischer Vergleich zwischen Whisper Large V3 und fine-tuned Modell:
+### 4.1. WER auf dem Held-out-Set
+
+`scripts/v3_compare.sbatch` transkribiert einen Datensatz mit mehreren Modellen (Standard: Whisper Large V3, FrWhisper V1, V2 und V3) und schreibt zwei Dateien: die WER je Modell (gesamt, ESLO, LangAge) und die Transkripte je Segment (`..._segments.csv`), damit sich die WER nach anderen Regeln neu berechnen lässt.
+
+```bash
+$ sbatch scripts/v3_compare.sbatch
+$ sbatch --export=ALL,DATASET=data/ESLOLangAgeDataSet_v3_validation,N=1000,OUT=results/v3_comparison_validation.csv scripts/v3_compare.sbatch
+```
+
+Die WER folgt den Regeln des Papers (`scripts/wer_rules.py`), damit Modelle mit verschiedenen Schreibkonventionen fair verglichen werden:
+
+- Annotationen in Klammern im Goldstandard zählen nicht.
+- `XXX` und abgebrochene Wörter (`fê()`) im Goldstandard sind frei: Was das Modell dafür schreibt, ist kein Fehler.
+- Apostroph und Bindestrich sind Wortgrenzen; Zahlen in Ziffern werden ausgeschrieben; Kleinschreibung; keine Satzzeichen.
+- Angegeben wird die gepoolte WER: alle Wortfehler geteilt durch alle Wörter des Goldstandards.
+
+Mit `MAX_REPEATS` (Standard 8) schreibt kein Modell dieselbe Tokenfolge öfter als achtmal hintereinander. Ohne diese Grenze wiederholt FrWhisper in wenigen Segmenten ein oder zwei Wörter bis zur Längengrenze der Ausgabe. `MAX_REPEATS=0` schaltet die Grenze ab.
+
+Die WER, die das Training selbst ausgibt, verwendet eine einfachere Normalisierung und keine Grenze für Wiederholungen. Sie ist mit diesen Werten nicht vergleichbar.
+
+### 4.2. Vergleichstabelle je Segment
+
+`run_whisper_comparison.py` vergleicht Whisper Large V3 mit einem fine-tuned Modell auf einem Ordner mit TextGrid- und Audio-Dateien und schreibt eine CSV-Datei mit Metadaten und Metriken je Segment:
 
 ```bash
 (.venv)$ python scripts/run_whisper_comparison.py \
-    --input data/LangAge16kHz \
-    --output results/comparison_v1 \
-    --fine_tuned_model FrisperWhisper/largeV1 \
-    --checkpoint checkpoint-2000 \
-    --dataset_path data/ESLOLangAgeDataSet \
+    --input data/ESLOLangAgeCombined16kHz_v3 \
+    --output results/comparison_v3 \
+    --fine_tuned_model FrisperWhisper/largeV3-v3/checkpoint-2000 \
+    --dataset data/ESLOLangAgeDataSet_v3 \
     --cpus 32 \
-    --gpus 4 \
+    --gpus 2 \
     --batch_size 16 \
     --transcription_batch_processes 8 \
     --steps all
 ```
 
-**SLURM-Batch-Skripte:**
+Als SLURM-Job: `sbatch scripts/run_whisper_comparison.sbatch` (die Pfade sind Umgebungsvariablen im Skript).
 
-```bash
-# LangAge-Daten
-(.venv)$ sbatch scripts/run_whisper_comparison.sbatch
-```
-
-Das Skript erstellt eine umfassende CSV mit:
-- **Metriken**: WER, CER, BLEU-Scores
-- **Train/Test-Spalten**: Zeigt an, ob Segment im Training/Test-Set war
-- **Marker-Spalten**: Interjektionen und spezielle Muster
-- **Metadaten**: Sprecher, Zeitstempel, demographische Informationen
-
----
-
-**Mit Train/Test-Spalten:**
-
-Um die CSV mit Spalten zu erweitern, die anzeigen, ob ein Segment im Training oder Test-Set war, kann der Parameter `--dataset_path` verwendet werden:
-
-```bash
-(.venv)$ python scripts/run_whisper_comparison.py \
-    --input data/ESLOLangAgeCombined16kHz \
-    --output results/ESLOLangAgev2 \
-    --fine_tuned_model FrisperWhisper/largeV3_ESLOLangAge_V2 \
-    --checkpoint checkpoint-4000 \
-    --dataset_path data/ESLOLangAgeDataSet \
-    --cpus 32 \
-    --gpus 4 \
-    --batch_size 16 \
-    --transcription_batch_processes 8 \
-    --steps all
-```
-
-### Parameter
+**Parameter**
 
 - `--input`: Eingabeverzeichnis mit TextGrid- und Audio-Dateien (erforderlich)
 - `--output`: Ausgabeverzeichnis für Ergebnisse (erforderlich)
-- `--fine_tuned_model`: Pfad zum fine-tuned Whisper-Modell (erforderlich)
-- `--checkpoint`: Spezifischer Checkpoint (z.B. `checkpoint-2000`). Falls nicht angegeben, wird das finale Modell verwendet
-- `--dataset_path`: Pfad zum HuggingFace Dataset (optional). Fügt `train` und `test` Spalten zur CSV hinzu
+- `--fine_tuned_model`: Pfad zum fine-tuned Whisper-Modell einschließlich Checkpoint-Ordner (erforderlich)
+- `--dataset`: Pfad zum Hugging Face Dataset (optional). Fügt `train` und `test` Spalten zur CSV hinzu
 - `--cpus`: Anzahl CPU-Kerne (Standard: 8)
-- `--gpus`: Anzahl GPUs (Standard: 1). Multi-GPU wird unterstützt
+- `--gpus`: Anzahl GPUs (Standard: 2). Multi-GPU wird unterstützt
 - `--batch_size`: Batch-Größe für Transkription (Standard: 32)
 - `--transcription_batch_processes`: Anzahl paralleler Batch-Prozesse (Standard: 4)
 - `--steps`: Pipeline-Schritte (`all`, `metadata`, `transcription`, `metrics`; Standard: `all`)
 - `--file_limit`: Dateien-Limit für Tests (optional)
 - `--resume_from_transcriptions`: Fortsetzen von existierenden Transkriptionen (optional)
 
-### Output-Dateien
+**Output-Dateien**
 
 - **`whisper_comparison_results.csv`**: Hauptdatei mit allen Ergebnissen
 - **`whisper_comparison_results_sample.csv`**: Erste 100 Zeilen zur schnellen Inspektion
-- **`README.md`**: Dokumentation der Ausführung mit Parametern
 - **`whisper_comparison_results_intermediate/`**: Zwischendateien (JSON)
-  - `segments_with_metadata.json`
-  - `segments_with_transcriptions.json`
 
-### CSV-Spalten
+**CSV-Spalten**
 
-Die erzeugte CSV enthält folgende Informationen:
-
-**Metadaten:**
-- `filename`, `speaker_id`, `interview_number`
-- `startTime`, `endTime`, `interval`
-- `gender`, `dialect`, `segment_duration`
-- `train`, `test`: Binäre Indikatoren (1 = Segment war im jeweiligen Set, 0 = nicht)
-
-**Transkripte:**
-- `transcript_original`: Original-Transkript aus TextGrid
-- `transcript_fine_tuned`: Transkript vom fine-tuned Modell
-
-**Metriken:**
-- `WER_*`: Word Error Rate (niedriger ist besser)
-- `CER_*`: Character Error Rate (niedriger ist besser)
-- `BLEU_*`: BLEU Score (höher ist besser)
-
-**Marker-Spalten:** Binäre Indikatoren für Interjektionen (`ah`, `euh`, etc.) und spezielle Muster (`(buzz)`, `XXX`, etc.)
+- Metadaten: `filename`, `speaker_id`, `interview_number`, `startTime`, `endTime`, `interval`, `gender`, `dialect`, `segment_duration`, `train`, `test`
+- Transkripte: `transcript_original` (aus dem TextGrid), `transcript_fine_tuned`
+- Metriken: `WER_*`, `CER_*`, `BLEU_*`. Diese Werte verwenden die einfache Normalisierung des Skripts, nicht die Regeln aus 4.1.
+- Marker-Spalten: binäre Indikatoren für Interjektionen (`ah`, `euh`, etc.) und spezielle Muster (`(buzz)`, `XXX`, etc.)
 
 ---
 
-## 5. Sonstiges
+## 5. Veröffentlichung
 
-### 5.1 Daten-Anomalien erkennen
+**Modell.** `scripts/upload_model.py` lädt einen Checkpoint und die Model Card auf den Hugging Face Hub und setzt einen Tag. Es überträgt nur die Dateien, die zur Inferenz nötig sind. Ohne `--yes` zeigt es nur, was es hochladen würde.
 
-Das folgende Skript identifiziert problematische Intervalle in TextGrid-Dateien:
+```bash
+(.venv)$ python scripts/upload_model.py \
+    --checkpoint FrisperWhisper/largeV3-v3/checkpoint-2000 \
+    --card publication/model_card_v3.md --tag v3
+```
+
+**Datensatz.** `scripts/make_publication_subset.sbatch` schreibt die Teilmenge für die Veröffentlichung nach `publication/FrWhisper-subset`: alle ESLO-Aufnahmen des Datensatzes und 56 LangAge-Aufnahmen, Transkripte und Audio als Parquet-Dateien. Der Ordner darf keine Parquet-Dateien eines früheren Laufs enthalten. Eine vorhandene Dataset Card (`README.md`) wird nicht überschrieben; ihre Zeilenzahlen müssen von Hand angepasst werden.
+
+`scripts/upload_dataset.py` ersetzt den Inhalt des Datensatzes auf dem Hub durch diesen Ordner. Sichtbarkeit und Zugangsbeschränkung eines vorhandenen Datensatzes bleiben unverändert, solange weder `--private`, `--public` noch `--gated` angegeben ist. Ohne `--yes` zeigt es nur, was es hochladen würde.
+
+```bash
+$ sbatch scripts/make_publication_subset.sbatch
+(.venv)$ python scripts/upload_dataset.py --folder publication/FrWhisper-subset          # Probelauf
+(.venv)$ python scripts/upload_dataset.py --folder publication/FrWhisper-subset --yes    # Upload
+```
+
+Beide Upload-Skripte brauchen ein Token mit Schreibrecht für die Organisation (`HF_TOKEN` oder `huggingface-cli login`).
+
+---
+
+## 6. Tests
+
+```bash
+$ uv run --with pytest pytest tests -o addopts=""
+```
+
+Die Tests prüfen das Resampling, die Segmentregeln (Ende der Audiodatei, überlappende Sprache), den Link-Ordner, die Aufteilung, die WER-Regeln und die Dateilisten der Upload-Skripte. Sie brauchen keine Daten und keine GPU.
+
+---
+
+## 7. Sonstiges
+
+**Daten-Anomalien erkennen.** Das folgende Skript sucht in TextGrid-Dateien nach Intervallen mit 0 ms Länge und nach überlappenden Zeitstempeln und schreibt zwei CSV-Dateien:
 
 ```bash
 (.venv)$ python scripts/extract_empty_intervals_and_overlaps.py -f input_folder -o output_folder
 ```
 
-**Erkannte Anomalien:**
-- Intervalle mit 0 ms Länge
-- Überlappende Zeitstempel
-- Inkonsistente Segmentierung
-
-**Output:** Zwei CSV-Dateien mit detaillierter Anomalie-Liste für Datenbereinigung.
+**Archiv.** [scripts/archive/](scripts/archive/) enthält die Skripte von V1 und V2. Sie werden nicht mehr gepflegt.

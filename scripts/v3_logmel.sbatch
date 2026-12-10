@@ -1,7 +1,7 @@
 #!/bin/bash
 # =============================================================================
 # Title:   V3 stage 3: log-Mel features (128 bins) from the V3 dataset
-# Purpose: data/ESLOLangAgeDataSet_v3.1 -> data/ESLOLangAgeLogMelSpec_v3.1, with the columns
+# Purpose: data/ESLOLangAgeDataSet_v3 -> data/ESLOLangAgeLogMelSpec_v3, with the columns
 #          path, client_id and segment kept for the split. Runtime: several hours.
 # Cluster: written for the HPI sc cluster (SLURM). Every line marked
 #          "# ADJUST:" must be changed for a different SLURM cluster.
@@ -28,8 +28,8 @@ echo "Node: $(hostname)  Job: ${SLURM_JOB_ID:-?}  GPUs: ${CUDA_VISIBLE_DEVICES:-
 # The environment is the uv-managed venv of the project; call it by its path.
 PYTHON=".venv/bin/python"
 
-INPUT_DATASET="${INPUT_DATASET:-data/ESLOLangAgeDataSet_v3.1}"
-OUTPUT_DATASET="${OUTPUT_DATASET:-data/ESLOLangAgeLogMelSpec_v3.1}"
+INPUT_DATASET="${INPUT_DATASET:-data/ESLOLangAgeDataSet_v3}"
+OUTPUT_DATASET="${OUTPUT_DATASET:-data/ESLOLangAgeLogMelSpec_v3}"
 
 ${PYTHON} scripts/Dataset2LogMelSpecBatch.py -i "${INPUT_DATASET}" -o "${OUTPUT_DATASET}" \
     --num_cpus "${SLURM_CPUS_PER_TASK}" --batch_size 400 --model_size large-v3 \
